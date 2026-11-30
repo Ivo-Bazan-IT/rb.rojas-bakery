@@ -69,7 +69,7 @@ function Detalle({ p, onEditar }: { p: Producto; onEditar: () => void }) {
           {recetas.map((r) => (
             <ListItem key={r.id} icon="receta" title={r.nombre} detail={`${ROL[r.rol] ?? r.rol}${r.cantidad !== 1 ? ` · × ${num(r.cantidad, 2)}` : ''}`}
               value={<><span style={{ display: 'block' }}>{pesos(r.costo * r.cantidad)}</span>
-                <span className="sec" style={{ display: 'block', fontWeight: 600 }}>{duracion(r.trabajoMin)}{r.hornoMin ? ` · ${duracion(r.hornoMin)} horno` : ''}</span></>} to={`/recetas/${r.recetaId}`} />
+                <span className="sec" style={{ display: 'block', fontWeight: 600 }}>{duracion(r.trabajoMin)}{r.hornoMin ? ` · ${duracion(r.hornoMin)} horno/heladera` : ''}</span></>} to={`/recetas/${r.recetaId}`} />
           ))}
           {p.insumos.map((i) => (
             <ListItem key={`i${i.id}`} icon="insumo" title={i.nombre}

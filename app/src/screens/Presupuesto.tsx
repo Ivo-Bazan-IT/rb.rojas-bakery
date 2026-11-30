@@ -262,7 +262,7 @@ export default function Presupuesto() {
       <div className="form-grid">
         <Field id="c10" label="Trabajo (± min)" inputMode="numeric" placeholder="0" value={f.ajusteTrabajo}
           help="Diferencia con el tiempo del producto. Ej.: 30, o −15." onChange={(e) => set({ ajusteTrabajo: e.target.value })} />
-        <Field id="c11" label="Horno (± min)" inputMode="numeric" placeholder="0" value={f.ajusteHorno}
+        <Field id="c11" label="Horno/heladera (± min)" inputMode="numeric" placeholder="0" value={f.ajusteHorno}
           help={conTamano && tamano !== TAMANO_REFERENCIA ? 'Un tamaño distinto de 20 cm suele tardar más o menos.' : undefined}
           onChange={(e) => set({ ajusteHorno: e.target.value })} />
       </div>
@@ -318,7 +318,7 @@ export default function Presupuesto() {
             {k.sueltos?.filter((x) => x.origen === 'presupuesto').map((x) => (
               <div className="fila sec-14" key={`s${x.insumoId}`}><span>· incluye {x.nombre} ({num(x.cantidad, x.cantidad % 1 ? 2 : 0)} {x.unidad})</span><span>{pesosDec(x.costo)}</span></div>
             ))}
-            <div className="fila"><span>Servicios: luz, gas, agua ({duracion(k.trabajoMin)} trabajo · {duracion(k.hornoMin)} horno)</span><span>{pesos(k.servicios)}</span></div>
+            <div className="fila"><span>Servicios: luz, gas, agua ({duracion(k.trabajoMin)} trabajo · {duracion(k.hornoMin)} horno/heladera)</span><span>{pesos(k.servicios)}</span></div>
             <div className="fila"><span>Gastos del negocio</span><span>{pesos(k.gastosNegocio)}</span></div>
             <div className="fila"><span>Mano de obra ({duracion(k.trabajoMin)}{k.trabajoMin > 0 && k.manoDeObra > 0 ? ` × ${pesos(k.manoDeObra / (k.trabajoMin / 60))} la hora` : ''})</span><span>{pesos(k.manoDeObra)}</span></div>
             <div className="divisor" />

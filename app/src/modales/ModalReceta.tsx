@@ -84,7 +84,7 @@ export function ModalReceta({ abierto, onCerrar, receta, onGuardada, onEliminada
           <div className="modal__seccion-titulo">Tiempos y rendimiento</div>
           <div className="grid-2">
             <Field id="mr3" label="Trabajo" suffix="min" inputMode="numeric" placeholder="0" value={f.trabajo} help={ayudaMinutos(f.trabajo)} onChange={(e) => set({ trabajo: e.target.value })} />
-            <Field id="mr4" label="Horno" suffix="min" inputMode="numeric" placeholder="0" value={f.horno} help={ayudaMinutos(f.horno)} onChange={(e) => set({ horno: e.target.value })} />
+            <Field id="mr4" label="Horno/heladera" suffix="min" inputMode="numeric" placeholder="0" value={f.horno} help={ayudaMinutos(f.horno)} onChange={(e) => set({ horno: e.target.value })} />
           </div>
           <Field id="mr5" label="Rinde" suffix="u" inputMode="decimal" placeholder="Opcional" value={f.rendimiento}
             help="Solo para mesa dulce: cuántas unidades salen de una receta. Ej.: 24 alfajorcitos." onChange={(e) => set({ rendimiento: e.target.value })} />

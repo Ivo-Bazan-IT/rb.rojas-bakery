@@ -63,8 +63,8 @@ export function ModalGasto({ abierto, onCerrar, gasto, tipo = 'compartido' }: { 
             <div className="field">
               <span className="field__label">Se reparte por</span>
               <Segmented<Gasto['usaHoras']> label="Horas" value={f.usaHoras} onChange={(u) => set({ usaHoras: u })}
-                options={[{ value: 'trabajo', label: 'Horas de trabajo' }, { value: 'horno', label: 'Horas de horno' }]} />
-              <div className="field__ayuda">El gas del horno va por <strong>horas de horno</strong>. Luz, agua e internet, por horas de trabajo.</div>
+                options={[{ value: 'trabajo', label: 'Horas de trabajo' }, { value: 'horno', label: 'Horas de horno/heladera' }]} />
+              <div className="field__ayuda">El gas del horno va por <strong>horas de horno/heladera</strong>. Luz, agua e internet, por horas de trabajo.</div>
             </div>
             <Field id="mg3" label="Factor de intensidad" prefix="×" inputMode="decimal" value={f.factor}
               help="Cuánto más se usa mientras trabajás. 1 = normal. Ej.: luz × 1,5 por batidora y heladera." onChange={(e) => set({ factor: e.target.value })} />

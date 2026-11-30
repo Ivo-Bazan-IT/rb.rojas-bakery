@@ -21,7 +21,7 @@ function Detalle({ r, onEditar }: { r: Receta; onEditar: () => void }) {
     { l: 'Costo de la receta', v: pesosDec(r.costo), monto: true },
     { l: 'Rinde', v: r.rendimiento ? `${num(r.rendimiento)} u` : r.escala === 'ninguna' ? '1 receta' : 'Torta de 20 cm' },
     { l: 'Trabajo', v: duracion(r.trabajoMin) },
-    { l: 'Horno', v: r.hornoMin ? duracion(r.hornoMin) : 'Sin horno' },
+    { l: 'Horno/heladera', v: r.hornoMin ? duracion(r.hornoMin) : 'Sin horno/heladera' },
   ];
   return (
     <div className="col" style={{ gap: 20 }}>

@@ -32,7 +32,7 @@ function Compartidos({ abrir }: { abrir: Abrir }) {
         <div className="lista">
           {lista.map((s) => (
             <ListItem key={s.id} icon={s.usaHoras === 'horno' ? 'fuego' : 'ajustes'} title={s.nombre} onClick={() => abrir.gasto(s)}
-              detail={`Factor × ${num(s.factor, 2)} · ${s.usaHoras === 'horno' ? 'Horas de horno' : 'Horas de trabajo'}`}
+              detail={`Factor × ${num(s.factor, 2)} · ${s.usaHoras === 'horno' ? 'Horas de horno/heladera' : 'Horas de trabajo'}`}
               value={<><span style={{ display: 'block' }}>{pesos(s.monto)}</span><span className="sec" style={{ display: 'block' }}>por mes</span></>} chevron />
           ))}
         </div>
@@ -40,7 +40,7 @@ function Compartidos({ abrir }: { abrir: Abrir }) {
       <Button variant="ghost" icon="sumar" onClick={() => abrir.gasto({ tipo: 'compartido' })}>Agregar servicio</Button>
       <div className="total-caja strong">
         <div className="fila"><span>Por hora de trabajo</span><span className="tab">{pesos(ctx?.serviciosPorHoraTrabajo ?? 0)}</span></div>
-        <div className="fila"><span>Gas por hora de horno</span><span className="tab">{pesos(ctx?.serviciosPorHoraHorno ?? 0)}</span></div>
+        <div className="fila"><span>Por hora de horno/heladera</span><span className="tab">{pesos(ctx?.serviciosPorHoraHorno ?? 0)}</span></div>
       </div>
     </Card>
   );
