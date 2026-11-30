@@ -7,7 +7,7 @@ import { CampoFoto } from '../components/CampoFoto';
 import { ConfirmarCancelar, ConfirmarEliminar } from '../modales/ConfirmarPresupuesto';
 import { Confirmar, avisar, useModal } from '../components/Modal';
 import {
-  useAccionPresupuesto, useCotizacion, useEnvios, useExtras, useGuardarPresupuesto, useInsumos, usePresupuesto, useProductos,
+  useAccionPresupuesto, useCotizacion, useEnvios, useExtras, useGuardarPresupuesto, useInsumos, usePresupuesto, useProductos, type ExtraElegido,
 } from '../api/hooks';
 import { TAMANO_MAX, TAMANO_MIN, TAMANO_REFERENCIA, type Forrado, type Presupuesto as P } from '../api/tipos';
 import { duracion, leerNumero, num, pesos, pesosDec } from '../lib/formato';
@@ -19,7 +19,7 @@ const SUGERIDOS = [18, 20, 22];
 interface Form {
   clienteNombre: string; clienteTelefono: string; direccion: string; fechaEntrega: string; horaEntrega: string;
   productoId: number | null; tamano: string; forrado: Forrado | null; cantidad: number; detalle: string;
-  extras: number[]; zonaEnvioId: number | null; insumos: FilaSuelto[]; ajusteTrabajo: string; ajusteHorno: string;
+  extras: ExtraElegido[]; zonaEnvioId: number | null; insumos: FilaSuelto[]; ajusteTrabajo: string; ajusteHorno: string;
 }
 const VACIO: Form = {
   clienteNombre: '', clienteTelefono: '', direccion: '', fechaEntrega: '', horaEntrega: '',
@@ -29,10 +29,17 @@ const VACIO: Form = {
 const desde = (p: P): Form => ({
   clienteNombre: p.clienteNombre, clienteTelefono: p.clienteTelefono, direccion: p.direccion, fechaEntrega: p.fechaEntrega ?? '',
   horaEntrega: p.horaEntrega, productoId: p.productoId, tamano: String(p.tamano ?? TAMANO_REFERENCIA), forrado: p.forrado, cantidad: p.cantidad ?? 12,
-  detalle: p.detalle, extras: p.calculo?.extras?.map((e) => e.id) ?? [], zonaEnvioId: p.zonaEnvioId,
+  detalle: p.detalle, extras: p.calculo?.extras?.map((e) => ({ id: e.id, cantidad: e.cantidad ?? 1 })) ?? [], zonaEnvioId: p.zonaEnvioId,
   insumos: aFilasSueltos(p.insumos ?? []), ajusteTrabajo: p.ajusteTrabajoMin ? String(p.ajusteTrabajoMin) : '', ajusteHorno: p.ajusteHornoMin ? String(p.ajusteHornoMin) : '',
 });
 /** "-10" → −10 minutos. Vacío = 0. */
+/** Cambia las unidades de un extra; con 0 se saca de la lista. */
+const conCantidad = (l: ExtraElegido[], id: number, cantidad: number): ExtraElegido[] => {
+  const n = Math.max(0, Math.min(MAX_EXTRA, Math.round(cantidad) || 0));
+  if (!n) return l.filter((e) => e.id !== id);
+  return l.some((e) => e.id === id) ? l.map((e) => (e.id === id ? { id, cantidad: n } : e)) : [...l, { id, cantidad: n }];
+};
+const MAX_EXTRA = 999;
 const ajusteNum = (s: string) => Math.round(leerNumero(s.replace(/^\s*-/, ''))) * (s.trim().startsWith('-') ? -1 : 1);
 /** Diámetro válido (entero de 10 a 40 cm) o null. */
 const leerTamano = (s: string) => {
@@ -195,10 +202,28 @@ export default function Presupuesto() {
       <div className="field">
         <span className="field__label">Extras (precio final)</span>
         {extras.data?.length ? (
-          <div className="chips" role="group" aria-label="Extras">
+          <div className="extras-lista" role="group" aria-label="Extras">
             {extras.data.map((e) => {
-              const on = f.extras.includes(e.id);
-              return <Chip key={e.id} active={on} onClick={() => !bloqueado && set({ extras: on ? f.extras.filter((x) => x !== e.id) : [...f.extras, e.id] })}>{e.nombre} · {pesos(e.precio)}</Chip>;
+              const n = f.extras.find((x) => x.id === e.id)?.cantidad ?? 0;
+              const cambiar = (v: number) => !bloqueado && set({ extras: conCantidad(f.extras, e.id, v) });
+              return (
+                <div key={e.id} className={`extra-fila${n ? ' is-activo' : ''}`}>
+                  <div className="grow">
+                    <div className="extra-fila__nombre">{e.nombre}</div>
+                    <div className="sec-14">{pesos(e.precio)} c/u{n > 1 ? ` · ${pesos(e.precio * n)}` : ''}</div>
+                  </div>
+                  <div className="stepper">
+                    <button type="button" className="stepper__btn" aria-label={`Quitar una unidad de ${e.nombre}`} disabled={bloqueado || n === 0} onClick={() => cambiar(n - 1)}>
+                      <Icon name="restar" size={18} />
+                    </button>
+                    <input className="stepper__num tab" inputMode="numeric" aria-label={`Unidades de ${e.nombre}`} value={n} disabled={bloqueado}
+                      onFocus={(ev) => ev.target.select()} onChange={(ev) => cambiar(Number(ev.target.value.replace(/\D/g, '')))} />
+                    <button type="button" className="stepper__btn" aria-label={`Agregar una unidad de ${e.nombre}`} disabled={bloqueado || n >= MAX_EXTRA} onClick={() => cambiar(n + 1)}>
+                      <Icon name="sumar" size={18} />
+                    </button>
+                  </div>
+                </div>
+              );
             })}
           </div>
         ) : <span className="sec">No hay extras cargados. Se agregan en Costos y ajustes → Tarifarios.</span>}
@@ -253,7 +278,7 @@ export default function Presupuesto() {
   const senaPct = bloqueado ? existente.data!.senaPct : c?.senaPct;
   const lineasExtra = bloqueado
     ? existente.data!.lineas.filter((l) => l.tipo !== 'producto').map((l) => ({ id: l.id, nombre: l.descripcion, precio: l.precio }))
-    : [...(c?.extras ?? []), ...(c?.envio ? [{ id: -1, nombre: c.envio.esRetiro ? 'Retira el cliente' : `Envío ${c.envio.nombre}`, precio: c.envio.precio }] : [])];
+    : [...(c?.extras ?? []).map((e) => ({ ...e, nombre: e.cantidad > 1 ? `${e.nombre} × ${e.cantidad} (${pesos(e.precioUnitario)} c/u)` : e.nombre })), ...(c?.envio ? [{ id: -1, nombre: c.envio.esRetiro ? 'Retira el cliente' : `Envío ${c.envio.nombre}`, precio: c.envio.precio }] : [])];
 
   const calculo = (
     <Card as="section" className="o-calc">

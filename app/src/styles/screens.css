@@ -230,3 +230,15 @@ a.receta-link:hover { background: var(--rb-rosa-50); color: var(--rb-tinta); }
 .presu-fila { display: flex; flex-direction: column; gap: 0; }
 .presu-fila .item { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .presu-fila__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 12px; justify-content: flex-end; }
+
+/* ---------- Extras por unidades (presupuesto) ---------- */
+.extras-lista { display: flex; flex-direction: column; gap: 8px; }
+.extra-fila { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--rb-linea); border-radius: var(--rb-radio-control); background: var(--rb-blanco); }
+.extra-fila.is-activo { border-color: var(--rb-cereza-700); background: var(--rb-rosa-50); }
+.extra-fila__nombre { font-weight: 700; }
+.stepper { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.stepper__btn { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--rb-cereza-700); background: var(--rb-blanco); color: var(--rb-cereza-700); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.stepper__btn:hover:not(:disabled) { background: var(--rb-rosa); }
+.stepper__btn:disabled { opacity: .35; cursor: default; }
+.stepper__num { width: 44px; height: 36px; text-align: center; border: none; background: transparent; font: 800 16px/1 var(--rb-font-texto); color: var(--rb-tinta); }
+@media (max-width: 767px) { .stepper__btn { width: var(--rb-tactil-min); height: var(--rb-tactil-min); } }

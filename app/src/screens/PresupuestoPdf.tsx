@@ -3,10 +3,13 @@ import { useParams } from 'react-router-dom';
 import { Button, Cargando, ErrorMsg } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useDocumento } from '../api/hooks';
+import type { LineaPresupuesto } from '../api/tipos';
 import { fechaNum, num, pesos } from '../lib/formato';
 import logoMarca from '../design/assets/logo-rb-rojo.png';
 
 const falta = (v: string, que: string) => v || `[${que}]`;
+/** Unidades de un extra: su descripción termina en "× N" cuando son varias. */
+const unidades = (l: LineaPresupuesto) => (l.tipo === 'extra' ? Number(/ × (\d+)$/.exec(l.descripcion)?.[1] ?? 1) : 1);
 
 /* Presupuesto de pedido (A4, 794 px). Nunca muestra costos internos: usa /documento, que no los trae. */
 export default function PresupuestoPdf() {
@@ -78,7 +81,13 @@ export default function PresupuestoPdf() {
                   </div>
                 )}
                 {otras.map((l) => (
-                  <div className="pdf__linea" key={l.id}><div className="pdf__item grow">{l.descripcion}</div><div className="pdf__item tab">{pesos(l.precio)}</div></div>
+                  <div className="pdf__linea" key={l.id}>
+                    <div className="grow">
+                      <div className="pdf__item">{l.descripcion}</div>
+                      {unidades(l) > 1 && <div className="pdf__sub">{unidades(l)} u × {pesos(l.precio / unidades(l))} c/u</div>}
+                    </div>
+                    <div className="pdf__item tab">{pesos(l.precio)}</div>
+                  </div>
                 ))}
               </div>
               <div className="pdf__foto">

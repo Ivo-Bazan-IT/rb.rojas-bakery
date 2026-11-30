@@ -115,8 +115,9 @@ export function useGuardarConfiguracion() {
 }
 
 // ---------- Cotizador ----------
+export interface ExtraElegido { id: number; cantidad: number }
 export interface OpcionesCotizacion {
-  productoId: number; tamano?: number | null; forrado?: string | null; cantidad?: number | null; extras: number[]; zonaEnvioId?: number | null;
+  productoId: number; tamano?: number | null; forrado?: string | null; cantidad?: number | null; extras: ExtraElegido[]; zonaEnvioId?: number | null;
   insumos: InsumoSuelto[]; ajusteTrabajoMin: number; ajusteHornoMin: number;
 }
 

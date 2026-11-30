@@ -32,12 +32,24 @@ export function sinRepetidos(lista: { insumoId: number }[]) {
   if (new Set(lista.map((i) => i.insumoId)).size !== lista.length) throw new DatosInvalidos('Hay un ingrediente repetido. Sumá las cantidades en una sola fila.');
 }
 
+/** Extra elegido con su cantidad. Acepta el formato viejo (solo el id = 1 unidad); los repetidos se suman. */
+export const extrasElegidos = z.array(z.union([
+  idRef.transform((id) => ({ id, cantidad: 1 })),
+  z.object({ id: idRef, cantidad: z.number().int('tiene que ser un número entero').min(1, 'tiene que ser 1 o más').max(999, 'tiene que ser 999 o menos') }),
+])).default([]).transform((l) => {
+  const m = new Map<number, number>();
+  for (const e of l) m.set(e.id, (m.get(e.id) ?? 0) + e.cantidad);
+  return [...m].map(([id, cantidad]) => ({ id, cantidad }));
+});
+/** Línea de extra cotizada: precio = precioUnitario × cantidad. */
+export interface ExtraCotizado { id: number; nombre: string; cantidad: number; precioUnitario: number; precio: number }
+
 export const esquemaOpciones = z.object({
   productoId: idRef,
   tamano: tamanoTorta.optional(),
   forrado: z.enum(FORRADOS).optional(),
   cantidad: z.number().int().optional(),
-  extras: z.array(idRef).default([]),
+  extras: extrasElegidos,
   zonaEnvioId: idRef.nullable().optional(),
   insumos: z.array(insumoSuelto).default([]),
   ajusteTrabajoMin: ajusteMin.default(0),
@@ -48,7 +60,7 @@ export type OpcionesCotizacion = z.infer<typeof esquemaOpciones>;
 export interface ResultadoCotizacion {
   producto: { id: number; nombre: string; tipo: TipoProducto };
   calculo: ResultadoCalculo;
-  extras: { id: number; nombre: string; precio: number }[];
+  extras: ExtraCotizado[];
   envio: { id: number; nombre: string; precio: number; esRetiro: boolean } | null;
   total: number; senaPct: number; sena: number; saldo: number;
   contexto: { margenPct: number; valorHora: number | null; horasLaborales: number | null; serviciosPorHoraTrabajo: number; serviciosPorHoraHorno: number; gastosPorHora: number };
@@ -124,7 +136,7 @@ export class Cotizador {
     const [p, ctx, extras, envio, insumos] = await Promise.all([
       this.productoConRecetas(o.productoId),
       this.contexto(),
-      o.extras.length ? this.db.extra.findMany({ where: { id: { in: o.extras } } }) : Promise.resolve([]),
+      o.extras.length ? this.db.extra.findMany({ where: { id: { in: o.extras.map((e) => e.id) } } }) : Promise.resolve([]),
       o.zonaEnvioId ? this.db.zonaEnvio.findUnique({ where: { id: o.zonaEnvioId } }) : Promise.resolve(null),
       ids.length ? this.db.insumo.findMany({ where: { id: { in: ids } } }) : Promise.resolve([]),
     ]);
@@ -133,6 +145,11 @@ export class Cotizador {
       if (!ins) throw new NoEncontrado('Uno de los ingredientes');
       return { insumo: insumoDominio(ins), cantidad: i.cantidad };
     });
+    // Un extra borrado del tarifario se ignora (como antes), para no trabar borradores viejos.
+    const lineasExtras: ExtraCotizado[] = o.extras.flatMap((x) => {
+      const e = extras.find((y) => y.id === x.id);
+      return e ? [{ id: e.id, nombre: e.nombre, cantidad: x.cantidad, precioUnitario: e.precio, precio: e.precio * x.cantidad }] : [];
+    });
     if (o.zonaEnvioId && !envio) throw new NoEncontrado('La zona de envío');
     if (envio && envio.precio == null && !envio.esRetiro) throw new DatosInvalidos(`Falta cargar el precio del envío a ${envio.nombre} en Costos y ajustes → Tarifarios.`);
     const calculo = this.calcularProducto(p, {
@@ -140,10 +157,10 @@ export class Cotizador {
       ajusteTrabajoMin: o.ajusteTrabajoMin, ajusteHornoMin: o.ajusteHornoMin,
     }, ctx);
     const env = envio ? { id: envio.id, nombre: envio.nombre, precio: envio.precio ?? 0, esRetiro: envio.esRetiro } : null;
-    const cot = new Cotizacion({ precioProducto: calculo.precio, extras, envio: env, senaPct: ctx.senaPct });
+    const cot = new Cotizacion({ precioProducto: calculo.precio, extras: lineasExtras, envio: env, senaPct: ctx.senaPct });
     return {
       producto: { id: p.id, nombre: p.nombre, tipo: p.tipo as TipoProducto },
-      calculo, extras: extras.map((e) => ({ id: e.id, nombre: e.nombre, precio: e.precio })), envio: env,
+      calculo, extras: lineasExtras, envio: env,
       total: cot.total, senaPct: ctx.senaPct, sena: cot.sena, saldo: cot.saldo,
       contexto: {
         margenPct: ctx.margenPct, valorHora: ctx.valorHora, horasLaborales: ctx.horasLaborales,

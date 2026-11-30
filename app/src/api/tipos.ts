@@ -70,7 +70,7 @@ export interface Calculo {
 export interface Cotizacion {
   producto: { id: number; nombre: string; tipo: TipoProducto };
   calculo: Calculo;
-  extras: { id: number; nombre: string; precio: number }[];
+  extras: { id: number; nombre: string; cantidad: number; precioUnitario: number; precio: number }[];
   envio: { id: number; nombre: string; precio: number; esRetiro: boolean } | null;
   total: number; senaPct: number; sena: number; saldo: number;
   contexto: { margenPct: number };
@@ -85,7 +85,7 @@ export interface Presupuesto {
   ajusteTrabajoMin: number; ajusteHornoMin: number; insumos: (InsumoSuelto & { nombre: string; unidad: string })[];
   precioProducto: number; total: number; senaPct: number; sena: number; saldo: number; porPorcion: number | null; porcionesMin: number | null; porcionesMax: number | null;
   emitidoAt: string | null; validoHasta: string | null; createdAt: string; lineas: LineaPresupuesto[]; pedido: { id: number } | null;
-  calculo?: Calculo & { extras?: { id: number }[]; contexto?: { margenPct: number } };
+  calculo?: Calculo & { extras?: { id: number; cantidad?: number }[]; contexto?: { margenPct: number } };
 }
 
 export interface Pedido {

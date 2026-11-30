@@ -14,6 +14,7 @@ const PATHS = {
   campana: 'M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0',
   mas: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   sumar: 'M12 5v14M5 12h14',
+  restar: 'M5 12h14',
   derecha: 'M9 6l6 6-6 6',
   izquierda: 'M15 6l-6 6 6 6',
   abajo: 'M6 9l6 6 6-6',

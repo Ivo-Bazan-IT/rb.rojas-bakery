@@ -7,7 +7,7 @@ import { Controlador } from '../core/Controlador.ts';
 import { Conflicto, DatosInvalidos, NoEncontrado } from '../core/errores.ts';
 import { idRef, texto } from '../core/esquemas.ts';
 import { FORRADOS } from '../domain/valores.ts';
-import { ajusteMin, insumoSuelto, tamanoTorta, type Cotizador } from './cotizador.ts';
+import { ajusteMin, extrasElegidos, insumoSuelto, tamanoTorta, type Cotizador } from './cotizador.ts';
 import { insumoDominio } from './insumos.ts';
 
 /** Fecha sin hora "AAAA-MM-DD". Se guarda a las 12:00 UTC para que no cambie de día por la zona horaria. */
@@ -26,7 +26,7 @@ const esquema = z.object({
   cantidad: z.number().int().nullable().optional(),
   detalle: texto(2000).default(''),
   fotoReferenciaUrl: z.string().nullable().optional(),
-  extras: z.array(idRef).default([]),
+  extras: extrasElegidos,
   zonaEnvioId: idRef.nullable().optional(),
   insumos: z.array(insumoSuelto).default([]),
   ajusteTrabajoMin: ajusteMin.default(0),
@@ -38,6 +38,10 @@ const incluir = {
   lineas: { orderBy: { orden: 'asc' } }, pedido: true, insumos: { include: { insumo: true }, orderBy: { id: 'asc' } },
 } satisfies Prisma.PresupuestoInclude;
 type PresupuestoCompleto = Presupuesto & { lineas: PresupuestoLinea[]; pedido: Pedido | null; insumos: (PresupuestoInsumo & { insumo: Insumo })[] };
+
+/** Extras guardados en el cálculo congelado. Los presupuestos viejos no tienen cantidad: valen 1. */
+const extrasGuardados = (calculo: string): { id: number; cantidad: number }[] =>
+  (JSON.parse(calculo || '{}').extras ?? []).map((e: { id: number; cantidad?: number }) => ({ id: e.id, cantidad: e.cantidad ?? 1 }));
 
 export const numeroLabel = (n: number) => String(n).padStart(4, '0');
 
@@ -79,7 +83,7 @@ export class ServicioPresupuestos {
       : t === 'mesa_dulce' ? `${c.producto.nombre} × ${c.calculo.unidades}` : c.producto.nombre;
     const lineas = [
       { tipo: 'producto', descripcion: nombreLinea, precio: c.calculo.precio, orden: 0 },
-      ...c.extras.map((e, i) => ({ tipo: 'extra', descripcion: e.nombre, precio: e.precio, orden: i + 1 })),
+      ...c.extras.map((e, i) => ({ tipo: 'extra', descripcion: e.cantidad > 1 ? `${e.nombre} × ${e.cantidad}` : e.nombre, precio: e.precio, orden: i + 1 })),
       ...(c.envio ? [{ tipo: 'envio', descripcion: c.envio.esRetiro ? 'Retira el cliente' : `Envío · ${c.envio.nombre}`, precio: c.envio.precio, orden: 99 }] : []),
     ];
     return {
@@ -142,7 +146,7 @@ export class ServicioPresupuestos {
       fechaEntrega: actual.fechaEntrega, horaEntrega: actual.horaEntrega, productoId: actual.productoId,
       tamano: actual.tamano as Datos['tamano'], forrado: actual.forrado as Datos['forrado'], cantidad: actual.cantidad, detalle: actual.detalle,
       fotoReferenciaUrl: actual.fotoReferenciaUrl, zonaEnvioId: actual.zonaEnvioId,
-      extras: JSON.parse(actual.calculo || '{}').extras?.map((e: { id: number }) => e.id) ?? [],
+      extras: extrasGuardados(actual.calculo),
       insumos: actual.insumos.map((i) => ({ insumoId: i.insumoId, cantidad: i.cantidad })),
       ajusteTrabajoMin: actual.ajusteTrabajoMin, ajusteHornoMin: actual.ajusteHornoMin,
     };
@@ -198,7 +202,7 @@ export class ServicioPresupuestos {
 
   async duplicar(id: number) {
     const p = await this.buscar(id);
-    const extras = JSON.parse(p.calculo || '{}').extras?.map((e: { id: number }) => e.id) ?? [];
+    const extras = extrasGuardados(p.calculo);
     return this.crear({
       clienteNombre: p.clienteNombre, clienteTelefono: p.clienteTelefono, direccion: p.direccion,
       fechaEntrega: diaISO(p.fechaEntrega), horaEntrega: p.horaEntrega, productoId: p.productoId, tamano: p.tamano, forrado: p.forrado,
