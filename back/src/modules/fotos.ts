@@ -41,8 +41,8 @@ const RECURSOS: Record<string, Recurso> = {
   presupuestos: {
     nombre: 'El presupuesto',
     leer: async (db, id) => {
-      const x = await db.presupuesto.findUnique({ where: { id }, select: { fotoReferenciaUrl: true, estado: true } });
-      return x && { url: x.fotoReferenciaUrl, bloqueado: x.estado !== 'borrador' ? 'El presupuesto ya se envió: su foto quedó congelada. Duplicalo para cambiarla.' : undefined };
+      const x = await db.presupuesto.findUnique({ where: { id }, select: { fotoReferenciaUrl: true } });
+      return x && { url: x.fotoReferenciaUrl };
     },
     escribir: (db, id, url) => db.presupuesto.update({ where: { id }, data: { fotoReferenciaUrl: url } }),
     todas: async (db) => (await db.presupuesto.findMany({ select: { fotoReferenciaUrl: true } })).map((x) => x.fotoReferenciaUrl),

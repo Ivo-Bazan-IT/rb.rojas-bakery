@@ -145,7 +145,8 @@ export function useGuardarPresupuesto() {
   return useMutation({
     mutationFn: ({ id, ...d }: Record<string, unknown> & { id?: number | null }) =>
       (id ? api.patch<Presupuesto>(`/presupuestos/${id}`, d) : api.post<Presupuesto>('/presupuestos', d)),
-    onSuccess: () => refrescar(['presupuestos']),
+    // Si ya es pedido, cambian también la agenda y el resumen.
+    onSuccess: () => refrescar(['presupuestos'], ['pedidos'], ['resumen']),
   });
 }
 
@@ -186,7 +187,7 @@ export function useGuardarPedido() {
   const refrescar = useRefrescar();
   return useMutation({
     mutationFn: ({ id, ...d }: { id: number; fechaEntrega?: string; horaEntrega?: string; notas?: string }) => api.patch<Pedido>(`/pedidos/${id}`, d),
-    onSuccess: () => refrescar(['pedidos'], ['resumen']),
+    onSuccess: () => refrescar(['pedidos'], ['resumen'], ['presupuestos']),
   });
 }
 

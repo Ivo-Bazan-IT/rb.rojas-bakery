@@ -68,7 +68,10 @@ export class ServicioPedidos {
     const r = edicion.safeParse(body);
     if (!r.success) throw new DatosInvalidos(`Revisá el campo «${r.error.issues[0]?.path.join('.')}».`);
     await this.buscar(id);
-    await this.db.pedido.update({ where: { id }, data: r.data });
+    // La fecha y hora se mantienen iguales en el presupuesto, que también se puede editar.
+    const { fechaEntrega, horaEntrega } = r.data;
+    const presupuesto = fechaEntrega || horaEntrega != null ? { update: { fechaEntrega, horaEntrega } } : undefined;
+    await this.db.pedido.update({ where: { id }, data: { ...r.data, presupuesto } });
     return this.obtener(id);
   }
 }

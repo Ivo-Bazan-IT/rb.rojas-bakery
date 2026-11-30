@@ -72,7 +72,7 @@ Un catálogo nuevo se agrega extendiendo `Repositorio` y `ServicioCatalogo` y re
 ## Reglas que cumple
 
 - Montos en centavos enteros. Los porcentajes y factores son decimales.
-- **Snapshot:** al generar el PDF, el presupuesto pasa a "enviado" y sus montos quedan congelados. Para cambiarlo hay que duplicarlo.
+- **Snapshot:** al generar el PDF, el presupuesto pasa a "enviado" y sus montos quedan guardados. Se puede seguir editando en cualquier estado: los montos se mantienen salvo que cambie algo que afecte el precio (producto, tamaño, forrado, cantidad, extras, envío, ingredientes o tiempos), que se recalcula con los costos actuales. Si ya es pedido, la fecha y hora del pedido siguen a las del presupuesto.
 - **Borrado seguro:** un insumo usado en una receta, una receta usada en un producto o un producto con presupuestos se archivan en vez de borrarse.
 - **Unidades coherentes:** un insumo por kg se usa en g, por litro en ml y por unidad en u. Si se mezclan, la API responde 400.
 - `/presupuestos/:id/documento` (lo que usa el PDF) nunca trae los costos internos.
@@ -89,7 +89,7 @@ Todas las rutas, salvo `/auth/*` y `/salud`, requieren sesión (cookie `rb_sesio
 | Catálogos (CRUD) | `/insumos` · `/recetas` · `/productos` · `/gastos` · `/equipos` · `/extras` · `/envios` → `GET /`, `GET /:id`, `POST /`, `PATCH /:id`, `DELETE /:id` |
 | Ajustes | `GET/PATCH /ajustes/configuracion` · `GET/PATCH /ajustes/negocio` |
 | Cotizador | `POST /cotizador/calcular` · `GET /cotizador/contexto` |
-| Presupuestos | `GET /` · `POST /` · `GET /:id` · `PATCH /:id` (solo borrador) · `POST /:id/enviar` · `POST /:id/convertir` · `POST /:id/duplicar` · `POST /:id/cancelar` · `POST /:id/reactivar` · `GET /:id/documento` · `DELETE /:id` |
+| Presupuestos | `GET /` · `POST /` · `GET /:id` · `PATCH /:id` · `POST /:id/enviar` · `POST /:id/convertir` · `POST /:id/duplicar` · `POST /:id/cancelar` · `POST /:id/reactivar` · `GET /:id/documento` · `DELETE /:id` |
 | Pedidos | `GET /?estado&desde&hasta` · `GET /:id` · `PATCH /:id` · `PATCH /:id/estado` |
 | Compras | CRUD de listas · `POST /compras/generar` · `PATCH /compras/:id/items/:itemId` |
 | Resumen | `GET /resumen?mes=AAAA-MM` |

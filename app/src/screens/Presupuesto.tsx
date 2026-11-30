@@ -33,6 +33,16 @@ const desde = (p: P): Form => ({
   insumos: aFilasSueltos(p.insumos ?? []), ajusteTrabajo: p.ajusteTrabajoMin ? String(p.ajusteTrabajoMin) : '', ajusteHorno: p.ajusteHornoMin ? String(p.ajusteHornoMin) : '',
 });
 /** "-10" → −10 minutos. Vacío = 0. */
+/** Lo que define el precio. Si no cambia, un presupuesto enviado conserva sus montos (igual que en el backend). */
+const huellaPrecio = (x: Form) => JSON.stringify([
+  x.productoId, x.tamano.trim(), x.forrado, x.cantidad, x.zonaEnvioId,
+  [...x.extras].sort((a, b) => a.id - b.id).map((e) => [e.id, e.cantidad]),
+  sueltosBody(x.insumos).sort((a, b) => a.insumoId - b.insumoId).map((i) => [i.insumoId, i.cantidad]),
+  ajusteNum(x.ajusteTrabajo), ajusteNum(x.ajusteHorno),
+]);
+/** Todo el formulario, sin las claves internas de las filas de ingredientes. */
+const huellaForm = (x: Form) => JSON.stringify({ ...x, insumos: sueltosBody(x.insumos), extras: [...x.extras].sort((a, b) => a.id - b.id) });
+
 /** Cambia las unidades de un extra; con 0 se saca de la lista. */
 const conCantidad = (l: ExtraElegido[], id: number, cantidad: number): ExtraElegido[] => {
   const n = Math.max(0, Math.min(MAX_EXTRA, Math.round(cantidad) || 0));
@@ -87,7 +97,12 @@ export default function Presupuesto() {
 
   const producto = productos.data?.find((p) => p.id === f.productoId) ?? null;
   const forrados = (['buttercream', 'pasta'] as Forrado[]).filter((x) => producto?.recetas.some((r) => r.rol === `forrado_${x}`));
-  const bloqueado = !!existente.data && existente.data.estado !== 'borrador';
+  // Enviado (o vencido, cancelado, pedido): se edita igual, pero conserva sus montos salvo que cambie algo del precio.
+  const enviado = !!existente.data && existente.data.estado !== 'borrador';
+  const guardado = useMemo(() => (existente.data ? desde(existente.data) : null), [existente.data]);
+  const cambiaPrecio = enviado && !!guardado && huellaPrecio(f) !== huellaPrecio(guardado);
+  const congelado = enviado && !cambiaPrecio;
+  const sinGuardar = !guardado || huellaForm(f) !== huellaForm(guardado);
   // Torta con una receta que no escala: un solo tamaño, no se pregunta.
   const conTamano = producto?.tipo === 'torta' && !producto.recetaSinEscala;
   const tamano = leerTamano(f.tamano);
@@ -103,7 +118,7 @@ export default function Presupuesto() {
     extras: f.extras, zonaEnvioId: f.zonaEnvioId,
     insumos: sueltos, ajusteTrabajoMin: ajusteNum(f.ajusteTrabajo), ajusteHornoMin: ajusteNum(f.ajusteHorno),
   } : null), [producto, conTamano, tamano, tamanoInvalido, repetido, f.forrado, f.cantidad, f.extras, f.zonaEnvioId, forrados, sueltos, f.ajusteTrabajo, f.ajusteHorno]);
-  const cot = useCotizacion(bloqueado ? null : opciones);
+  const cot = useCotizacion(congelado ? null : opciones);
   const c = cot.data;
 
   const cuerpo = () => {
@@ -116,11 +131,15 @@ export default function Presupuesto() {
       insumos: sueltos, ajusteTrabajoMin: ajusteNum(ajusteTrabajo), ajusteHornoMin: ajusteNum(ajusteHorno),
     };
   };
-  const onGuardar = () => guardar.mutate({ id, ...cuerpo() }, { onSuccess: (p) => { avisar('Presupuesto guardado'); if (!id) navigate(`/presupuestos/${p.id}`, { replace: true }); } });
+  const onGuardar = () => guardar.mutate({ id, ...cuerpo() }, {
+    onSuccess: (p) => { avisar(cambiaPrecio ? `Presupuesto guardado · nuevo total ${pesos(p.total)}` : 'Presupuesto guardado'); if (!id) navigate(`/presupuestos/${p.id}`, { replace: true }); },
+  });
   const confirmarPdf = useModal();
-  const onPdf = () => {
-    if (bloqueado) { navigate(`/presupuestos/${id}/pdf`); return; }
-    confirmarPdf.abrir();
+  const onPdf = async () => {
+    if (!enviado) { confirmarPdf.abrir(); return; }
+    // Enviado con cambios sin guardar: se guardan antes, así el PDF sale actualizado.
+    if (sinGuardar) await guardar.mutateAsync({ id, ...cuerpo() });
+    navigate(`/presupuestos/${id}/pdf`);
   };
   const generarPdf = async () => {
     const p = await guardar.mutateAsync({ id, ...cuerpo() });
@@ -128,7 +147,7 @@ export default function Presupuesto() {
     navigate(`/presupuestos/${p.id}/pdf`);
   };
   const onDuplicar = () => duplicar.mutate(id!, { onSuccess: (p) => { avisar(`Copia creada: #${p.numeroLabel}`); navigate(`/presupuestos/${p.id}`); } });
-  const ocupado = guardar.isPending || enviar.isPending || (!bloqueado && (tamanoInvalido || repetido));
+  const ocupado = guardar.isPending || enviar.isPending || tamanoInvalido || repetido || (enviado && !producto);
   const numero = existente.data ? `#${existente.data.numeroLabel}` : 'Nuevo';
   const titulo = id ? `Presupuesto ${numero}` : 'Nuevo presupuesto';
 
@@ -139,10 +158,10 @@ export default function Presupuesto() {
     <Card as="section">
       <h2>Cliente</h2>
       <div className="form-grid">
-        <Field id="c1" label="Nombre" value={f.clienteNombre} disabled={bloqueado} onChange={(e) => set({ clienteNombre: e.target.value })} />
-        <Field id="c2" label="WhatsApp" value={f.clienteTelefono} inputMode="tel" disabled={bloqueado} onChange={(e) => set({ clienteTelefono: e.target.value })} />
-        <Field id="c3" label="Fecha de entrega" type="date" value={f.fechaEntrega} disabled={bloqueado} onChange={(e) => set({ fechaEntrega: e.target.value })} />
-        <Field id="c4" label="Hora" type="time" value={f.horaEntrega} disabled={bloqueado} onChange={(e) => set({ horaEntrega: e.target.value })} />
+        <Field id="c1" label="Nombre" value={f.clienteNombre} onChange={(e) => set({ clienteNombre: e.target.value })} />
+        <Field id="c2" label="WhatsApp" value={f.clienteTelefono} inputMode="tel" onChange={(e) => set({ clienteTelefono: e.target.value })} />
+        <Field id="c3" label="Fecha de entrega" type="date" value={f.fechaEntrega} onChange={(e) => set({ fechaEntrega: e.target.value })} />
+        <Field id="c4" label="Hora" type="time" value={f.horaEntrega} onChange={(e) => set({ horaEntrega: e.target.value })} />
       </div>
       <Select id="c5" label="Entrega" value={String(f.zonaEnvioId ?? '')} onChange={(v) => set({ zonaEnvioId: Number(v) || null })}
         options={(envios.data ?? []).map((e) => ({
@@ -150,7 +169,7 @@ export default function Presupuesto() {
           label: e.esRetiro ? e.nombre : e.precio == null ? `Envío · ${e.nombre} (precio sin cargar)` : `Envío · ${e.nombre} (${pesos(e.precio)})`,
         }))} />
       {!envios.data?.find((e) => e.id === f.zonaEnvioId)?.esRetiro && (
-        <Field id="c7" label="Dirección" value={f.direccion} disabled={bloqueado} onChange={(e) => set({ direccion: e.target.value })} />
+        <Field id="c7" label="Dirección" value={f.direccion} onChange={(e) => set({ direccion: e.target.value })} />
       )}
     </Card>
   );
@@ -176,10 +195,10 @@ export default function Presupuesto() {
           <span className="field__label">Tamaño</span>
           <div className="chips" role="group" aria-label="Tamaño">
             {SUGERIDOS.map((t) => (
-              <Chip key={t} active={tamano === t} onClick={() => !bloqueado && set({ tamano: String(t) })}>{t} cm{t === TAMANO_REFERENCIA ? ' · referencia' : ''}</Chip>
+              <Chip key={t} active={tamano === t} onClick={() => set({ tamano: String(t) })}>{t} cm{t === TAMANO_REFERENCIA ? ' · referencia' : ''}</Chip>
             ))}
           </div>
-          <Field id="c9" label="Diámetro" type="number" min={TAMANO_MIN} max={TAMANO_MAX} suffix="cm" inputMode="numeric" value={f.tamano} disabled={bloqueado}
+          <Field id="c9" label="Diámetro" type="number" min={TAMANO_MIN} max={TAMANO_MAX} suffix="cm" inputMode="numeric" value={f.tamano}
             help={tamanoInvalido ? `Escribí un número entero de ${TAMANO_MIN} a ${TAMANO_MAX} cm.`
               : `Las recetas están cargadas para ${TAMANO_REFERENCIA} cm; el precio se escala al diámetro elegido.${c?.calculo.porciones ? ` Rinde ${c.calculo.porciones[0]}–${c.calculo.porciones[1]} porciones.` : ''}`}
             onChange={(e) => set({ tamano: e.target.value })} />
@@ -191,12 +210,12 @@ export default function Presupuesto() {
       {producto?.tipo === 'torta' && forrados.length > 1 && (
         <div className="field">
           <span className="field__label">Forrado</span>
-          <Segmented<Forrado> label="Forrado" value={f.forrado ?? forrados[0]!} onChange={(v) => !bloqueado && set({ forrado: v })}
+          <Segmented<Forrado> label="Forrado" value={f.forrado ?? forrados[0]!} onChange={(v) => set({ forrado: v })}
             options={[{ value: 'buttercream', label: 'Buttercream' }, { value: 'pasta', label: 'Pasta' }]} />
         </div>
       )}
       {producto?.tipo === 'mesa_dulce' && (
-        <Field id="c8" label="Cantidad (4 a 36)" type="number" min={4} max={36} suffix="u" value={f.cantidad} disabled={bloqueado}
+        <Field id="c8" label="Cantidad (4 a 36)" type="number" min={4} max={36} suffix="u" value={f.cantidad}
           onChange={(e) => set({ cantidad: Math.max(0, Math.min(36, Number(e.target.value) || 0)) })} />
       )}
       <div className="field">
@@ -205,7 +224,7 @@ export default function Presupuesto() {
           <div className="extras-lista" role="group" aria-label="Extras">
             {extras.data.map((e) => {
               const n = f.extras.find((x) => x.id === e.id)?.cantidad ?? 0;
-              const cambiar = (v: number) => !bloqueado && set({ extras: conCantidad(f.extras, e.id, v) });
+              const cambiar = (v: number) => set({ extras: conCantidad(f.extras, e.id, v) });
               return (
                 <div key={e.id} className={`extra-fila${n ? ' is-activo' : ''}`}>
                   <div className="grow">
@@ -213,12 +232,12 @@ export default function Presupuesto() {
                     <div className="sec-14">{pesos(e.precio)} c/u{n > 1 ? ` · ${pesos(e.precio * n)}` : ''}</div>
                   </div>
                   <div className="stepper">
-                    <button type="button" className="stepper__btn" aria-label={`Quitar una unidad de ${e.nombre}`} disabled={bloqueado || n === 0} onClick={() => cambiar(n - 1)}>
+                    <button type="button" className="stepper__btn" aria-label={`Quitar una unidad de ${e.nombre}`} disabled={n === 0} onClick={() => cambiar(n - 1)}>
                       <Icon name="restar" size={18} />
                     </button>
-                    <input className="stepper__num tab" inputMode="numeric" aria-label={`Unidades de ${e.nombre}`} value={n} disabled={bloqueado}
+                    <input className="stepper__num tab" inputMode="numeric" aria-label={`Unidades de ${e.nombre}`} value={n}
                       onFocus={(ev) => ev.target.select()} onChange={(ev) => cambiar(Number(ev.target.value.replace(/\D/g, '')))} />
-                    <button type="button" className="stepper__btn" aria-label={`Agregar una unidad de ${e.nombre}`} disabled={bloqueado || n >= MAX_EXTRA} onClick={() => cambiar(n + 1)}>
+                    <button type="button" className="stepper__btn" aria-label={`Agregar una unidad de ${e.nombre}`} disabled={n >= MAX_EXTRA} onClick={() => cambiar(n + 1)}>
                       <Icon name="sumar" size={18} />
                     </button>
                   </div>
@@ -238,12 +257,12 @@ export default function Presupuesto() {
         <span className="field__label">Ingredientes extra</span>
         <p className="field__ayuda">Lo que este pedido lleva de más (frutas, decoración, otro relleno…). Se suma al costo de ingredientes, con tu margen.</p>
         {insumos.data?.length === 0 && <p className="sec">Todavía no hay insumos cargados.</p>}
-        <EditorSueltos filas={f.insumos} onChange={(insumos) => set({ insumos })} insumos={insumos.data ?? []} disabled={bloqueado} textoTotal="Ingredientes extra" />
+        <EditorSueltos filas={f.insumos} onChange={(insumos) => set({ insumos })} insumos={insumos.data ?? []} textoTotal="Ingredientes extra" />
       </div>
       <div className="form-grid">
-        <Field id="c10" label="Trabajo (± min)" inputMode="numeric" placeholder="0" value={f.ajusteTrabajo} disabled={bloqueado}
+        <Field id="c10" label="Trabajo (± min)" inputMode="numeric" placeholder="0" value={f.ajusteTrabajo}
           help="Diferencia con el tiempo del producto. Ej.: 30, o −15." onChange={(e) => set({ ajusteTrabajo: e.target.value })} />
-        <Field id="c11" label="Horno (± min)" inputMode="numeric" placeholder="0" value={f.ajusteHorno} disabled={bloqueado}
+        <Field id="c11" label="Horno (± min)" inputMode="numeric" placeholder="0" value={f.ajusteHorno}
           help={conTamano && tamano !== TAMANO_REFERENCIA ? 'Un tamaño distinto de 20 cm suele tardar más o menos.' : undefined}
           onChange={(e) => set({ ajusteHorno: e.target.value })} />
       </div>
@@ -253,7 +272,7 @@ export default function Presupuesto() {
   const detalle = (
     <Card as="section">
       <h2>Detalle para el cliente</h2>
-      <Field id="n1" label="Sabores y decoración" value={f.detalle} disabled={bloqueado} onChange={(e) => set({ detalle: e.target.value })} />
+      <Field id="n1" label="Sabores y decoración" value={f.detalle} onChange={(e) => set({ detalle: e.target.value })} />
     </Card>
   );
 
@@ -267,23 +286,29 @@ export default function Presupuesto() {
     <Card as="section" className="o-foto">
       <h2>Foto de referencia del cliente</h2>
       <CampoFoto recurso="presupuestos" id={id ?? undefined} url={existente.data?.fotoReferenciaUrl} alt="foto de referencia" clase="foto-ref__img"
-        bloqueada={bloqueado} prepararId={prepararId} ayuda="La que te mandó el cliente. Sale en el PDF del presupuesto." />
+        prepararId={prepararId} ayuda="La que te mandó el cliente. Sale en el PDF del presupuesto." />
     </Card>
   );
 
   // Si el presupuesto ya se envió, se muestran los montos congelados.
-  const k = bloqueado ? existente.data!.calculo : c?.calculo;
-  const total = bloqueado ? existente.data!.total : c?.total;
-  const sena = bloqueado ? existente.data!.sena : c?.sena;
-  const senaPct = bloqueado ? existente.data!.senaPct : c?.senaPct;
-  const lineasExtra = bloqueado
+  const k = congelado ? existente.data!.calculo : c?.calculo;
+  const total = congelado ? existente.data!.total : c?.total;
+  const sena = congelado ? existente.data!.sena : c?.sena;
+  const senaPct = congelado ? existente.data!.senaPct : c?.senaPct;
+  const lineasExtra = congelado
     ? existente.data!.lineas.filter((l) => l.tipo !== 'producto').map((l) => ({ id: l.id, nombre: l.descripcion, precio: l.precio }))
     : [...(c?.extras ?? []).map((e) => ({ ...e, nombre: e.cantidad > 1 ? `${e.nombre} × ${e.cantidad} (${pesos(e.precioUnitario)} c/u)` : e.nombre })), ...(c?.envio ? [{ id: -1, nombre: c.envio.esRetiro ? 'Retira el cliente' : `Envío ${c.envio.nombre}`, precio: c.envio.precio }] : [])];
 
   const calculo = (
     <Card as="section" className="o-calc">
       <h2>Cálculo</h2>
-      {!producto && !bloqueado && <p className="sec">Elegí un producto para ver el cálculo.</p>}
+      {!producto && <p className="sec">Elegí un producto para ver el cálculo.</p>}
+      {cambiaPrecio && (
+        <div className="nota nota--aviso" role="status">
+          <Icon name="reloj" size={16} />
+          <span>Cambiaste algo que afecta el precio: se recalcula con los costos de hoy. Antes: <strong>{pesos(existente.data!.total)}</strong>{total != null ? <> · ahora: <strong>{pesos(total)}</strong></> : null}. Se aplica al guardar.</span>
+        </div>
+      )}
       <ErrorMsg error={cot.error} />
       {k && (
         <>
@@ -322,21 +347,21 @@ export default function Presupuesto() {
     <>
       <MobileHeader title={titulo} back="/presupuestos" />
       <div className="page">
-        <DesktopHeader title={titulo} miga="Presupuestos" sub={existente.data ? `${numero} · ${({ borrador: 'borrador', enviado: 'enviado, precios congelados', vencido: 'vencido, precios congelados', convertido: 'ya es un pedido', cancelado: 'cancelado' } as const)[existente.data.estadoVista]}` : 'Borrador sin guardar'}>
-          {!bloqueado && <Button variant="secondary" onClick={onGuardar} disabled={ocupado}>Guardar</Button>}
-          {bloqueado && <Button variant="secondary" icon="copiar" onClick={onDuplicar} disabled={duplicar.isPending}>Duplicar</Button>}
-          <Button icon="descargar" onClick={onPdf} disabled={ocupado || (!bloqueado && !producto)}>{bloqueado ? 'Ver PDF' : 'Generar PDF'}</Button>
+        <DesktopHeader title={titulo} miga="Presupuestos" sub={existente.data ? `${numero} · ${({ borrador: 'borrador', enviado: 'enviado', vencido: 'vencido', convertido: 'ya es un pedido', cancelado: 'cancelado' } as const)[existente.data.estadoVista]}` : 'Borrador sin guardar'}>
+          {enviado && <Button variant="ghost" icon="copiar" onClick={onDuplicar} disabled={duplicar.isPending}>Duplicar</Button>}
+          <Button variant="secondary" onClick={onGuardar} disabled={ocupado || (enviado && !sinGuardar)}>Guardar</Button>
+          <Button icon="descargar" onClick={onPdf} disabled={ocupado || !producto}>{enviado ? 'Ver PDF' : 'Generar PDF'}</Button>
         </DesktopHeader>
-        {bloqueado && (() => {
+        {enviado && (() => {
           const e = existente.data!;
           const titulo = e.estado === 'convertido' ? 'Este presupuesto ya es un pedido'
             : e.estado === 'cancelado' ? 'Este presupuesto está cancelado' : 'Este presupuesto ya se envió';
-          const texto = e.estado === 'convertido' ? 'Para cancelarlo, cambiá el estado del pedido en Pedidos.'
+          const texto = e.estado === 'convertido' ? 'Lo podés seguir editando: los cambios se ven en el pedido. Para cancelarlo, cambiá el estado en Pedidos.'
             : e.estado === 'cancelado' ? 'El cliente no siguió. Si vuelve, reactivalo con los mismos precios.'
-              : 'Sus precios quedaron congelados. Para cambiarlo, duplicalo.';
+              : 'Lo podés editar. Los precios se mantienen salvo que cambies el producto, los extras, el envío o los ajustes.';
           return (
             <div className="alerta" role="status">
-              <Icon name={e.estado === 'cancelado' ? 'cerrar' : 'candado'} size={20} />
+              <Icon name={e.estado === 'cancelado' ? 'cerrar' : 'lapiz'} size={20} />
               <div className="alerta__texto col" style={{ gap: 8 }}>
                 <div>
                   <div className="strong">{titulo}</div>
@@ -355,7 +380,7 @@ export default function Presupuesto() {
             </div>
           );
         })()}
-        {!bloqueado && existente.data && (
+        {!enviado && existente.data && (
           <div><Button variant="ghost" icon="basura" onClick={() => eliminarM.abrir()}>Eliminar borrador</Button></div>
         )}
         <ErrorMsg error={guardar.error ?? enviar.error ?? duplicar.error ?? reactivar.error} />
@@ -370,8 +395,8 @@ export default function Presupuesto() {
       </div>
       <div className="barra-total">
         <div className="grow"><div className="sec">Total</div><div className="barra-total__monto">{pesos(total ?? 0)}</div></div>
-        {!bloqueado && <Button variant="secondary" onClick={onGuardar} disabled={ocupado}>Guardar</Button>}
-        <Button icon="descargar" onClick={onPdf} disabled={ocupado || (!bloqueado && !producto)}>{bloqueado ? 'PDF' : 'Generar PDF'}</Button>
+        <Button variant="secondary" onClick={onGuardar} disabled={ocupado || (enviado && !sinGuardar)}>Guardar</Button>
+        <Button icon="descargar" onClick={onPdf} disabled={ocupado || !producto}>{enviado ? 'PDF' : 'Generar PDF'}</Button>
       </div>
       <ConfirmarCancelar abierto={cancelarM.abierto} onCerrar={cancelarM.cerrar} p={existente.data} />
       <ConfirmarEliminar abierto={eliminarM.abierto} onCerrar={eliminarM.cerrar} p={existente.data} onListo={() => navigate('/presupuestos', { replace: true })} />

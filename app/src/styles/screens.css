@@ -242,3 +242,7 @@ a.receta-link:hover { background: var(--rb-rosa-50); color: var(--rb-tinta); }
 .stepper__btn:disabled { opacity: .35; cursor: default; }
 .stepper__num { width: 44px; height: 36px; text-align: center; border: none; background: transparent; font: 800 16px/1 var(--rb-font-texto); color: var(--rb-tinta); }
 @media (max-width: 767px) { .stepper__btn { width: var(--rb-tactil-min); height: var(--rb-tactil-min); } }
+
+/* Aviso de recálculo al editar un presupuesto enviado */
+.nota--aviso { align-items: flex-start; padding: 10px 12px; border-radius: var(--rb-radio-control); background: var(--rb-rosa); color: var(--rb-tinta); }
+.nota--aviso svg { flex: none; margin-top: 2px; }

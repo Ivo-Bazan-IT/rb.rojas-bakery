@@ -1,4 +1,6 @@
-/* Presupuestos: borrador editable → enviado (snapshot congelado, PDF) → convertido en pedido.
+/* Presupuestos: borrador → enviado (snapshot de precios, PDF) → convertido en pedido.
+   Se pueden editar en cualquier estado: los precios quedan como estaban salvo que cambie algo que los afecte
+   (producto, tamaño, extras, envío, ingredientes o tiempos); ahí se recalculan con los costos actuales.
    Un enviado se puede cancelar (el cliente no siguió) y reactivar; también se puede eliminar si no es pedido. */
 import { z } from 'zod';
 import type { Insumo, Prisma, Presupuesto, PresupuestoInsumo, PresupuestoLinea, Pedido } from '@prisma/client';
@@ -42,6 +44,14 @@ type PresupuestoCompleto = Presupuesto & { lineas: PresupuestoLinea[]; pedido: P
 /** Extras guardados en el cálculo congelado. Los presupuestos viejos no tienen cantidad: valen 1. */
 const extrasGuardados = (calculo: string): { id: number; cantidad: number }[] =>
   (JSON.parse(calculo || '{}').extras ?? []).map((e: { id: number; cantidad?: number }) => ({ id: e.id, cantidad: e.cantidad ?? 1 }));
+
+/** Lo que define el precio. Si nada de esto cambia, un presupuesto enviado conserva sus montos. */
+const huellaPrecio = (d: Partial<Datos>) => JSON.stringify([
+  d.productoId ?? null, d.tamano ?? null, d.forrado ?? null, d.cantidad ?? null, d.zonaEnvioId ?? null,
+  [...(d.extras ?? [])].sort((a, b) => a.id - b.id).map((e) => [e.id, e.cantidad]),
+  [...(d.insumos ?? [])].sort((a, b) => a.insumoId - b.insumoId).map((i) => [i.insumoId, i.cantidad]),
+  d.ajusteTrabajoMin ?? 0, d.ajusteHornoMin ?? 0,
+]);
 
 export const numeroLabel = (n: number) => String(n).padStart(4, '0');
 
@@ -106,7 +116,8 @@ export class ServicioPresupuestos {
       insumos: insumos.map((i) => ({ insumoId: i.insumoId, nombre: i.insumo.nombre, cantidad: i.cantidad, unidad: insumoDominio(i.insumo).unidadUso })),
       numeroLabel: numeroLabel(p.numero),
       estadoVista: vencido ? 'vencido' : p.estado,
-      fechaEntrega: diaISO(p.fechaEntrega),
+      // Si ya es pedido, manda la fecha del pedido (los presupuestos viejos pueden haber quedado distintos).
+      fechaEntrega: diaISO(p.pedido?.fechaEntrega ?? p.fechaEntrega), horaEntrega: p.pedido?.horaEntrega ?? p.horaEntrega,
       extras: p.lineas.filter((l) => l.tipo === 'extra'),
       ...(conCalculo ? { calculo: JSON.parse(calculo || '{}') } : {}),
     };
@@ -140,10 +151,9 @@ export class ServicioPresupuestos {
 
   async actualizar(id: number, body: unknown) {
     const actual = await this.buscar(id);
-    if (actual.estado !== 'borrador') throw new Conflicto('El presupuesto ya se envió y sus precios quedaron congelados. Duplicalo para hacer cambios.');
     const previo: Partial<Datos> = {
       clienteNombre: actual.clienteNombre, clienteTelefono: actual.clienteTelefono, direccion: actual.direccion,
-      fechaEntrega: actual.fechaEntrega, horaEntrega: actual.horaEntrega, productoId: actual.productoId,
+      fechaEntrega: actual.pedido?.fechaEntrega ?? actual.fechaEntrega, horaEntrega: actual.pedido?.horaEntrega ?? actual.horaEntrega, productoId: actual.productoId,
       tamano: actual.tamano as Datos['tamano'], forrado: actual.forrado as Datos['forrado'], cantidad: actual.cantidad, detalle: actual.detalle,
       fotoReferenciaUrl: actual.fotoReferenciaUrl, zonaEnvioId: actual.zonaEnvioId,
       extras: extrasGuardados(actual.calculo),
@@ -151,9 +161,25 @@ export class ServicioPresupuestos {
       ajusteTrabajoMin: actual.ajusteTrabajoMin, ajusteHornoMin: actual.ajusteHornoMin,
     };
     const d = { ...previo, ...this.validar(body, true) };
+    if (actual.pedido && !d.fechaEntrega) throw new DatosInvalidos('Este presupuesto ya es un pedido: necesita fecha de entrega.');
+    if (actual.estado !== 'borrador' && !d.productoId) throw new DatosInvalidos('Un presupuesto enviado tiene que tener un producto.');
+    // El pedido sigue la fecha y hora del presupuesto.
+    const pedido = actual.pedido ? { update: { fechaEntrega: d.fechaEntrega!, horaEntrega: d.horaEntrega ?? '' } } : undefined;
+
+    // Borrador: siempre con precios al día. Enviado: solo se recalcula si cambió algo que afecta el precio.
+    if (actual.estado !== 'borrador' && huellaPrecio(d) === huellaPrecio(previo)) {
+      const p = await this.db.presupuesto.update({
+        where: { id }, include: incluir,
+        data: {
+          clienteNombre: d.clienteNombre, clienteTelefono: d.clienteTelefono, direccion: d.direccion,
+          fechaEntrega: d.fechaEntrega ?? null, horaEntrega: d.horaEntrega, detalle: d.detalle, fotoReferenciaUrl: d.fotoReferenciaUrl ?? null, pedido,
+        },
+      });
+      return this.dto(p);
+    }
     const { lineas, insumos, ...campos } = await this.snapshot(d);
     const p = await this.db.presupuesto.update({
-      where: { id }, data: { ...campos, lineas: { deleteMany: {}, create: lineas }, insumos: { deleteMany: {}, create: insumos } }, include: incluir,
+      where: { id }, data: { ...campos, pedido, lineas: { deleteMany: {}, create: lineas }, insumos: { deleteMany: {}, create: insumos } }, include: incluir,
     });
     return this.dto(p);
   }

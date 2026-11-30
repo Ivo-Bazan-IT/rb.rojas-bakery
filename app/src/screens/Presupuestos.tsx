@@ -80,7 +80,7 @@ export default function Presupuestos() {
         onConfirmar={async () => { await convertir.mutateAsync(convertirM.item!.id); avisar('Pedido creado en Señado'); navigate('/pedidos'); }}>
         <p>El presupuesto <strong>#{convertirM.item?.numeroLabel}</strong> pasa a ser un pedido. Seña de {num(convertirM.item?.senaPct ?? 0)}%: <strong>{pesos(convertirM.item?.sena ?? 0)}</strong>.</p>
         <p className="sec">{convertirM.item?.estado === 'borrador'
-          ? 'Todavía es un borrador: al convertirlo se congelan sus precios. Necesita fecha de entrega.'
+          ? 'Todavía es un borrador: al convertirlo quedan guardados sus precios. Necesita fecha de entrega.'
           : 'Aparece en la columna Señado y en la agenda.'}</p>
       </Confirmar>
       <ConfirmarEliminar abierto={borrarM.abierto} onCerrar={borrarM.cerrar} p={borrarM.item} />
