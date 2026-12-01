@@ -83,7 +83,8 @@ export class ServicioRecetas extends ServicioCatalogo<RecetaCompleta> {
     return {
       id: r.id, nombre: r.nombre, categoria: r.categoria, categoriaLabel: CATEGORIA_LABEL[r.categoria as CategoriaReceta] ?? r.categoria,
       escala: r.escala, rendimiento: r.rendimiento, trabajoMin: r.trabajoMin, hornoMin: r.hornoMin, notas: r.notas, archivado: r.archivado,
-      costo: d.costo,
+      // Valor de la receta completa y, si se sabe cuánto rinde, por unidad y por docena (36 u → ÷ 36 y ÷ 3).
+      costo: d.costo, costoUnidad: d.costoUnidad, costoDocena: d.costoDocena,
       ingredientes: r.ingredientes.map((i) => {
         const ins = insumoDominio(i.insumo);
         return {

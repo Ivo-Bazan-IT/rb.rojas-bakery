@@ -83,7 +83,7 @@ model RecetaBase {
   nombre       String
   categoria    String // bizcochos | rellenos | ganache | forrados | decoraciones
   escala       String              @default("volumen") // volumen | superficie | ninguna
-  rendimiento  Float? // unidades por tanda (mesa dulce); null en tortas
+  rendimiento  Float? // unidades que rinde la receta (costo por unidad y por docena); null = no se usa por unidades
   trabajoMin   Int                 @default(0)
   hornoMin     Int                 @default(0)
   notas        String              @default("")
@@ -122,6 +122,7 @@ model Producto {
   insumos             ProductoInsumo[]
   variantes           ProductoVariante[]
   presupuestos        Presupuesto[]
+  enPresupuestos      PresupuestoProducto[]
 }
 
 model ProductoReceta {
@@ -130,6 +131,7 @@ model ProductoReceta {
   recetaId   Int
   rol        String     @default("base") // base | forrado_buttercream | forrado_pasta
   cantidad   Float      @default(1) // recetas por producto (tortas) o por tanda (mesa dulce)
+  unidades   Float? // unidades de la receta que usa (sobre su rendimiento); null = la receta completa × cantidad
   producto   Producto   @relation(fields: [productoId], references: [id], onDelete: Cascade)
   receta     RecetaBase @relation(fields: [recetaId], references: [id])
 }
@@ -208,6 +210,8 @@ model ZonaEnvio {
 // ---------- Ventas ----------
 
 /// Al generarse guarda un snapshot: los montos no se recalculan después.
+/// Los productos van en PresupuestoProducto; productoId, tamaño, forrado, cantidad y ajustes de acá
+/// repiten los del primer producto (compatibilidad con datos viejos). precioProducto = suma de los productos.
 model Presupuesto {
   id                Int                @id @default(autoincrement())
   numero            Int                @unique
@@ -243,20 +247,45 @@ model Presupuesto {
   updatedAt         DateTime           @updatedAt
   producto          Producto?          @relation(fields: [productoId], references: [id])
   lineas            PresupuestoLinea[]
+  productos         PresupuestoProducto[]
   insumos           PresupuestoInsumo[]
   pedido            Pedido?
 }
 
-/// Ingredientes sueltos que se suman solo a este presupuesto (cantidad fija).
+/// Cada producto de un presupuesto, con sus opciones y su precio congelado.
+model PresupuestoProducto {
+  id               Int                 @id @default(autoincrement())
+  presupuestoId    Int
+  productoId       Int?
+  productoNombre   String              @default("")
+  tipoProducto     String? // torta | budin | mesa_dulce
+  tamano           Int? // tortas: diámetro en cm; null en tamaño único
+  forrado          String? // buttercream | pasta
+  cantidad         Int? // mesa dulce: 4 a 36
+  ajusteTrabajoMin Int                 @default(0)
+  ajusteHornoMin   Int                 @default(0)
+  precio           Float               @default(0) // centavos, redondeado
+  porPorcion       Float? // o por unidad en mesa dulce
+  porcionesMin     Int?
+  porcionesMax     Int?
+  orden            Int                 @default(0)
+  presupuesto      Presupuesto         @relation(fields: [presupuestoId], references: [id], onDelete: Cascade)
+  producto         Producto?           @relation(fields: [productoId], references: [id])
+  insumos          PresupuestoInsumo[]
+}
+
+/// Ingredientes sueltos que se suman a un producto del presupuesto (cantidad fija).
 model PresupuestoInsumo {
-  id            Int         @id @default(autoincrement())
+  id            Int                  @id @default(autoincrement())
   presupuestoId Int
+  itemId        Int? // producto del presupuesto al que se suman
   insumoId      Int
   cantidad      Float // en g, ml o u según la unidad del insumo
-  presupuesto   Presupuesto @relation(fields: [presupuestoId], references: [id], onDelete: Cascade)
-  insumo        Insumo      @relation(fields: [insumoId], references: [id])
+  presupuesto   Presupuesto          @relation(fields: [presupuestoId], references: [id], onDelete: Cascade)
+  item          PresupuestoProducto? @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  insumo        Insumo               @relation(fields: [insumoId], references: [id])
 
-  @@unique([presupuestoId, insumoId])
+  @@unique([itemId, insumoId])
 }
 
 model PresupuestoLinea {

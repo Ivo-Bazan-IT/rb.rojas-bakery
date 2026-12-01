@@ -50,6 +50,12 @@
   .o-foto, .o-calc { order: 0; }
 }
 .foto-ref { display: flex; align-items: center; gap: 12px; }
+/* Cada producto de un presupuesto */
+.presu-item { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--rb-linea); border-radius: var(--rb-radio-control); }
+.presu-item__head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.presu-item__head .etiqueta { flex: 1; }
+.presu-item__precio { font-weight: 800; }
+@media (min-width: 1024px) { .receta-stats--6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .foto-ref__img { width: 96px; height: 96px; border-radius: var(--rb-radio-control); background: var(--rb-rosa); display: flex; align-items: center; justify-content: center; color: var(--rb-cereza); flex: none; }
 
 /* ---------- PDF A4 ---------- */

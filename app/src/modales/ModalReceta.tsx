@@ -49,6 +49,7 @@ export function ModalReceta({ abierto, onCerrar, receta, onGuardada, onEliminada
   const total = f.ingredientes.reduce((s, i) => s + costoDe(lista.find((x) => x.id === Number(i.insumoId)), i.cantidad), 0);
   const usados = f.ingredientes.map((i) => i.insumoId).filter(Boolean);
   const repetido = usados.length !== new Set(usados).size;
+  const rinde = leerNumero(f.rendimiento);
 
   const enviar = () => guardar.mutate({
     id: receta?.id, nombre: f.nombre.trim(), categoria: f.categoria, escala: f.escala,
@@ -87,7 +88,8 @@ export function ModalReceta({ abierto, onCerrar, receta, onGuardada, onEliminada
             <Field id="mr4" label="Horno/heladera" suffix="min" inputMode="numeric" placeholder="0" value={f.horno} help={ayudaMinutos(f.horno)} onChange={(e) => set({ horno: e.target.value })} />
           </div>
           <Field id="mr5" label="Rinde" suffix="u" inputMode="decimal" placeholder="Opcional" value={f.rendimiento}
-            help="Solo para mesa dulce: cuántas unidades salen de una receta. Ej.: 24 alfajorcitos." onChange={(e) => set({ rendimiento: e.target.value })} />
+            help="Cuántas unidades salen de una receta. Ej.: 36 macarons. Sirve para saber el costo por unidad y por docena, y para usar solo algunas unidades en un producto."
+            onChange={(e) => set({ rendimiento: e.target.value })} />
         </div>
 
         <div className="modal__seccion">
@@ -120,6 +122,12 @@ export function ModalReceta({ abierto, onCerrar, receta, onGuardada, onEliminada
           </div>
           {repetido && <p className="error-msg">Hay un insumo repetido. Sumá las cantidades en una sola fila.</p>}
           <div className="editor-total"><span>Costo de la receta</span><span>{pesosDec(total)}</span></div>
+          {rinde > 0 && (
+            <>
+              <div className="editor-total sec-14"><span>Por unidad (÷ {num(rinde, rinde % 1 ? 2 : 0)})</span><span>{pesosDec(total / rinde)}</span></div>
+              <div className="editor-total sec-14"><span>Por docena</span><span>{pesosDec((total / rinde) * 12)}</span></div>
+            </>
+          )}
         </div>
 
         <Area id="mr6" label="Notas" value={f.notas} placeholder="Opcional. Pasos, temperatura del horno, trucos…" onChange={(e) => set({ notas: e.target.value })} />

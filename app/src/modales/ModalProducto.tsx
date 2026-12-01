@@ -6,7 +6,7 @@ import { Area, Confirmar, Modal, PieFormulario, avisar, useModal } from '../comp
 import { useBorrarProducto, useGuardarProducto, useInsumos, useProductos, useRecetas } from '../api/hooks';
 import { CampoFoto } from '../components/CampoFoto';
 import type { Producto, TipoProducto } from '../api/tipos';
-import { leerNumero, pesos } from '../lib/formato';
+import { leerNumero, num, pesos, pesosDec } from '../lib/formato';
 import {
   EditorSueltos, OpcionesRecetas, SelectCaja, aFilasSueltos, aTexto, ayudaMinutos, entero, hayRepetidos, nuevaClave, sueltosBody, type FilaSuelto,
 } from './comun';
@@ -14,20 +14,21 @@ import {
 type Rol = 'base' | 'forrado_buttercream' | 'forrado_pasta';
 const TIPOS: { value: TipoProducto; label: string }[] = [{ value: 'torta', label: 'Torta' }, { value: 'budin', label: 'Budín' }, { value: 'mesa_dulce', label: 'Mesa dulce' }];
 
-interface Fila { key: number; recetaId: string; rol: Rol; cantidad: string }
+/** Receta del producto. `unidades` vacío = la receta completa × cantidad; con unidades, esa parte de lo que rinde. */
+interface Fila { key: number; recetaId: string; rol: Rol; cantidad: string; unidades: string }
 interface Form {
   nombre: string; tipo: TipoProducto; descripcion: string; armado: string; decoracion: string; porMin: string; porMax: string;
   recetas: Fila[]; insumos: FilaSuelto[];
 }
 
-const fila = (r?: Partial<Fila>): Fila => ({ key: nuevaClave(), recetaId: '', rol: 'base', cantidad: '1', ...r });
+const fila = (r?: Partial<Fila>): Fila => ({ key: nuevaClave(), recetaId: '', rol: 'base', cantidad: '1', unidades: '', ...r });
 function aForm(p?: Producto): Form {
   if (!p) return { nombre: '', tipo: 'torta', descripcion: '', armado: '', decoracion: '', porMin: '', porMax: '', recetas: [fila()], insumos: [] };
   return {
     nombre: p.nombre, tipo: p.tipo, descripcion: p.descripcion, armado: p.armadoMin ? String(p.armadoMin) : '',
     decoracion: p.decoracionMinUnidad ? String(p.decoracionMinUnidad) : '', porMin: p.porcionesMin ? String(p.porcionesMin) : '',
     porMax: p.porcionesMax ? String(p.porcionesMax) : '',
-    recetas: p.recetas.map((r) => fila({ recetaId: String(r.recetaId), rol: r.rol as Rol, cantidad: aTexto(r.cantidad) })),
+    recetas: p.recetas.map((r) => fila({ recetaId: String(r.recetaId), rol: r.rol as Rol, cantidad: aTexto(r.cantidad), unidades: aTexto(r.unidades) })),
     insumos: aFilasSueltos(p.insumos),
   };
 }
@@ -49,10 +50,20 @@ export function ModalProducto({ abierto, onCerrar, producto, onGuardado, onElimi
   const set = (d: Partial<Form>) => setF((x) => ({ ...x, ...d }));
   const setFila = (key: number, d: Partial<Fila>) => set({ recetas: f.recetas.map((r) => (r.key === key ? { ...r, ...d } : r)) });
   const todas = recetas.data ?? [];
-  const costo = f.recetas.reduce((s, r) => s + (todas.find((x) => x.id === Number(r.recetaId))?.costo ?? 0) * (leerNumero(r.cantidad) || 1), 0);
+  const recetaDe = (r: Fila) => todas.find((x) => x.id === Number(r.recetaId));
+  /** Unidades escritas, solo si la receta tiene rendimiento. */
+  const unidadesDe = (r: Fila) => (recetaDe(r)?.rendimiento && leerNumero(r.unidades) > 0 ? leerNumero(r.unidades) : null);
+  /** Costo de lo que usa: costo por unidad × unidades, o la receta completa × cantidad. */
+  const costoFila = (r: Fila) => {
+    const rec = recetaDe(r);
+    if (!rec) return 0;
+    const u = unidadesDe(r);
+    return u != null && rec.costoUnidad != null ? rec.costoUnidad * u : rec.costo * (leerNumero(r.cantidad) || 1);
+  };
+  const costo = f.recetas.reduce((s, r) => s + costoFila(r), 0);
   const torta = f.tipo === 'torta', mesa = f.tipo === 'mesa_dulce', budin = f.tipo === 'budin';
-  // Una receta que no escala deja la torta en un único tamaño y un único precio.
-  const sinEscala = torta ? todas.find((x) => x.escala === 'ninguna' && f.recetas.some((r) => Number(r.recetaId) === x.id)) : undefined;
+  // Una receta que no escala deja la torta en un único tamaño y un único precio (las usadas por unidades no cuentan).
+  const sinEscala = torta ? todas.find((x) => x.escala === 'ninguna' && f.recetas.some((r) => Number(r.recetaId) === x.id && unidadesDe(r) == null)) : undefined;
   const repetido = hayRepetidos(f.insumos);
 
   const enviar = () => guardar.mutate({
@@ -60,7 +71,9 @@ export function ModalProducto({ abierto, onCerrar, producto, onGuardado, onElimi
     armadoMin: entero(f.armado), decoracionMinUnidad: mesa ? entero(f.decoracion) : 0,
     porcionesMin: budin && entero(f.porMin) ? entero(f.porMin) : null,
     porcionesMax: budin && entero(f.porMax) ? entero(f.porMax) : null,
-    recetas: f.recetas.filter((r) => r.recetaId).map((r) => ({ recetaId: Number(r.recetaId), rol: torta ? r.rol : 'base', cantidad: leerNumero(r.cantidad) || 1 })),
+    recetas: f.recetas.filter((r) => r.recetaId).map((r) => ({
+      recetaId: Number(r.recetaId), rol: torta ? r.rol : 'base', cantidad: leerNumero(r.cantidad) || 1, unidades: unidadesDe(r),
+    })),
     insumos: sueltosBody(f.insumos),
   }, {
     onSuccess: (p) => { avisar(producto ? 'Producto guardado' : 'Producto creado'); onCerrar(); onGuardado?.(p); },
@@ -86,7 +99,7 @@ export function ModalProducto({ abierto, onCerrar, producto, onGuardado, onElimi
             <Segmented<TipoProducto> label="Tipo de producto" value={f.tipo} onChange={(tipo) => set({ tipo })} options={TIPOS} />
             <div className="field__ayuda">
               {torta ? 'Las recetas se cargan para 20 cm. El tamaño se elige en cada presupuesto y el precio se escala solo.'
-                : budin ? 'Se vende entero, sin tamaños.' : 'Se vende por unidad, de 4 a 36 unidades.'}
+                : budin ? 'Se vende entero, sin tamaños.' : 'Se vende por unidad: en el presupuesto elegís cuántas (desde 1). Si las recetas ya cubren varias unidades (ej.: caja de 4), 1 = el producto completo.'}
             </div>
           </div>
           {producto
@@ -116,32 +129,52 @@ export function ModalProducto({ abierto, onCerrar, producto, onGuardado, onElimi
             <Button variant="ghost" icon="sumar" onClick={() => set({ recetas: [...f.recetas, fila()] })}>Agregar receta</Button>
           </div>
           {todas.length === 0 && <p className="sec">Todavía no hay recetas base. Cargalas en Recetas base y después sumalas acá.</p>}
-          <div className="editor-cab sec solo-desktop grid" style={{ gridTemplateColumns: torta ? 'minmax(0,1fr) 170px 96px 44px' : 'minmax(0,1fr) 110px 44px' }}>
-            <span>Receta</span>{torta && <span>Se usa en</span>}<span>Cantidad</span><span />
+          <div className="editor-cab sec solo-desktop grid" style={{ gridTemplateColumns: torta ? 'minmax(0,1fr) 150px 76px 110px 44px' : 'minmax(0,1fr) 76px 110px 44px' }}>
+            <span>Receta</span>{torta && <span>Se usa en</span>}<span>Recetas</span><span>Unidades</span><span />
           </div>
           <div className="editor-filas">
-            {f.recetas.map((r) => (
-              <div key={r.key} className={`editor-fila${torta ? ' editor-fila--4' : ''}`}>
-                <SelectCaja label="Receta" value={r.recetaId} onChange={(v) => setFila(r.key, { recetaId: v })}>
-                  <option value="">Elegí una receta</option>
-                  <OpcionesRecetas recetas={todas} />
-                </SelectCaja>
-                {torta && (
-                  <SelectCaja label="Se usa en" value={r.rol} onChange={(v) => setFila(r.key, { rol: v as Rol })}>
-                    <option value="base">Siempre</option>
-                    <option value="forrado_buttercream">Forrado buttercream</option>
-                    <option value="forrado_pasta">Forrado pasta</option>
+            {f.recetas.map((r) => {
+              const rec = recetaDe(r);
+              const u = unidadesDe(r);
+              return (
+                <div key={r.key} className={`editor-fila ${torta ? 'editor-fila--5' : 'editor-fila--u'}`}>
+                  <SelectCaja label="Receta" value={r.recetaId} onChange={(v) => setFila(r.key, { recetaId: v })}>
+                    <option value="">Elegí una receta</option>
+                    <OpcionesRecetas recetas={todas} />
                   </SelectCaja>
-                )}
-                <div className="field__box"><span className="field__afijo">×</span><input aria-label="Cantidad" inputMode="decimal" value={r.cantidad} onChange={(e) => setFila(r.key, { cantidad: e.target.value })} /></div>
-                <IconButton icon="basura" label="Quitar receta" onClick={() => set({ recetas: f.recetas.filter((x) => x.key !== r.key) })} />
-              </div>
-            ))}
+                  {torta && (
+                    <SelectCaja label="Se usa en" value={r.rol} onChange={(v) => setFila(r.key, { rol: v as Rol })}>
+                      <option value="base">Siempre</option>
+                      <option value="forrado_buttercream">Forrado buttercream</option>
+                      <option value="forrado_pasta">Forrado pasta</option>
+                    </SelectCaja>
+                  )}
+                  <div className="field__box"><span className="field__afijo">×</span>
+                    <input aria-label="Cantidad de recetas" inputMode="decimal" value={u != null ? '' : r.cantidad} disabled={u != null}
+                      placeholder={u != null ? '—' : '1'} onChange={(e) => setFila(r.key, { cantidad: e.target.value })} /></div>
+                  <div className="field__box">
+                    <input aria-label="Unidades de la receta" inputMode="decimal" value={r.unidades} disabled={!rec?.rendimiento}
+                      placeholder={rec?.rendimiento ? `Todas (${num(rec.rendimiento)})` : 'Sin rinde'} onChange={(e) => setFila(r.key, { unidades: e.target.value })} />
+                    <span className="field__afijo">u</span>
+                  </div>
+                  <IconButton icon="basura" label="Quitar receta" onClick={() => set({ recetas: f.recetas.filter((x) => x.key !== r.key) })} />
+                  {rec && (
+                    <span className="editor-fila__extra field__ayuda">
+                      {u != null && rec.costoUnidad != null
+                        ? `${num(u, u % 1 ? 2 : 0)} de ${num(rec.rendimiento!)} u${mesa ? ' por unidad del producto' : ''} × ${pesosDec(rec.costoUnidad)} = ${pesosDec(costoFila(r))}`
+                        : `Receta completa${(leerNumero(r.cantidad) || 1) !== 1 ? ` × ${num(leerNumero(r.cantidad) || 1, 2)}` : ''}: ${pesosDec(costoFila(r))}${rec.rendimiento ? ` (rinde ${num(rec.rendimiento)} u)` : ''}`}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <p className="field__ayuda">
-            {torta ? '«Siempre» es la base (bizcocho, relleno). Si cargás forrados de los dos tipos, el presupuesto te deja elegir.'
-              : mesa ? 'Cantidad 1 = la receta tal cual. El presupuesto la multiplica según las unidades pedidas y lo que rinde cada receta.'
-                : 'Cantidad = cuántas veces se hace la receta. 1 es una receta.'}
+            {torta ? '«Siempre» es la base (bizcocho, relleno). Si cargás forrados de los dos tipos, el presupuesto te deja elegir. '
+              : mesa ? 'Cantidad 1 = la receta tal cual. El presupuesto la multiplica según las unidades pedidas y lo que rinde cada receta. '
+                : 'Cantidad = cuántas veces se hace la receta. 1 es una receta. '}
+            {mesa ? 'Unidades: cuántas unidades de la receta lleva cada unidad del producto (se cobra la parte proporcional).'
+              : 'Unidades: si usás solo una parte de lo que rinde la receta (ej.: 6 de 36 macarons), se cobra esa parte. Vacío = la receta completa.'}
           </p>
           {sinEscala && (
             <p className="field__ayuda">

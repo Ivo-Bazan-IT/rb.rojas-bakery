@@ -80,6 +80,10 @@ html:has(dialog.modal[open]) { overflow: hidden; }
 .editor-filas { display: flex; flex-direction: column; gap: 8px; }
 .editor-fila { display: grid; grid-template-columns: minmax(0, 1fr) 110px 44px; gap: 8px; align-items: center; animation: fila-entrar .2s ease-out; }
 .editor-fila--4 { grid-template-columns: minmax(0, 1fr) 170px 96px 44px; }
+/* Recetas de un producto: cantidad de recetas + unidades (con "Se usa en" en tortas) */
+.editor-fila--5 { grid-template-columns: minmax(0, 1fr) 150px 76px 110px 44px; }
+.editor-fila--u { grid-template-columns: minmax(0, 1fr) 76px 110px 44px; }
+.editor-fila__extra.field__ayuda { margin-top: -2px; }
 .editor-fila--costo { grid-template-columns: minmax(0, 1fr) 130px 92px 44px; }
 .editor-fila .field__box { height: 44px; padding: 0 12px; }
 .editor-fila .btn--icono { color: var(--rb-tinta-suave); }
@@ -92,6 +96,8 @@ html:has(dialog.modal[open]) { overflow: hidden; }
 @keyframes fila-entrar { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 599px) {
   .editor-fila, .editor-fila--4, .editor-fila--costo { grid-template-columns: minmax(0, 1fr) 96px 44px; }
+  .editor-fila--5 { grid-template-columns: minmax(0, 1fr) 64px 92px 44px; }
+  .editor-fila--u { grid-template-columns: minmax(0, 1fr) 92px 44px; }
   .editor-fila > :first-child { grid-column: 1 / -1; }
   .editor-cab { display: none; }
 }

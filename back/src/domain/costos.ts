@@ -68,6 +68,30 @@ export class RecetaCosto {
     if (this.costoFijo != null) return this.costoFijo;
     return this.ingredientes.reduce((s, i) => s + i.insumo.costoDe(i.cantidad), 0);
   }
+
+  /** Costo de una unidad: la receta ÷ lo que rinde (36 u → costo ÷ 36). null si no tiene rendimiento. */
+  get costoUnidad(): number | null {
+    return this.rendimiento && this.rendimiento > 0 ? this.costo / this.rendimiento : null;
+  }
+
+  /** Costo de una docena (36 u → costo ÷ 3). null si no tiene rendimiento. */
+  get costoDocena(): number | null {
+    const u = this.costoUnidad;
+    return u == null ? null : u * 12;
+  }
+
+  /** Costo de `unidades` unidades de la receta, según lo que rinde. */
+  costoDeUnidades(unidades: number) {
+    return this.costo * fraccionDeUnidades(this, unidades);
+  }
+}
+
+/** Qué parte de la receta son `unidades` unidades (6 de una receta que rinde 36 = 1/6). */
+export function fraccionDeUnidades(r: Pick<RecetaCosto, 'nombre' | 'rendimiento'>, unidades: number) {
+  if (!r.rendimiento || r.rendimiento <= 0) {
+    throw new DomainError(`«${r.nombre}» se usa por unidades pero no tiene cargado cuántas unidades rinde.`);
+  }
+  return unidades / r.rendimiento;
 }
 
 export interface Servicio { nombre: string; factura: number; factor: number; usaHoras: HorasGasto }

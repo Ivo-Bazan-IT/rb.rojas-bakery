@@ -2,13 +2,20 @@
    cuánto de cada receta usa y cuánto tiempo lleva; la base aplica la fórmula común.
 
    Precio = redondearArriba((ingredientes + servicios + gastos + mano de obra) × (1 + margen), múltiplo) */
-import { ContextoCostos, RecetaCosto, type IngredienteUso } from './costos.ts';
+import { ContextoCostos, RecetaCosto, fraccionDeUnidades, type IngredienteUso } from './costos.ts';
 import {
   MESA_DULCE_MAX, MESA_DULCE_MIN, TAMANO_REFERENCIA, escalaTorta, redondearArriba, type Forrado, type RolReceta, type TipoProducto,
 } from './valores.ts';
 import { DomainError } from './errores.ts';
 
-export interface RecetaEnProducto { receta: RecetaCosto; rol: RolReceta; cantidad: number }
+/** Receta dentro de un producto. Sin `unidades` se usa la receta completa × `cantidad`;
+    con `unidades` se usa esa parte de lo que rinde (y `cantidad` no cuenta). */
+export interface RecetaEnProducto { receta: RecetaCosto; rol: RolReceta; cantidad: number; unidades?: number | null }
+
+/** Parte de la receta que usa el producto cuando se define por unidades; null = la receta completa. */
+export function fraccionPorUnidades(r: RecetaEnProducto): number | null {
+  return r.unidades == null ? null : fraccionDeUnidades(r.receta, r.unidades);
+}
 
 export interface ProductoCalculable {
   nombre: string;
@@ -34,13 +41,14 @@ export interface OpcionesCalculo {
   ajusteHornoMin?: number;
 }
 
-/** Una torta con alguna receta que no escala se vende en un único tamaño: la receta tal cual, sin escalar. */
+/** Una torta con alguna receta que no escala se vende en un único tamaño: la receta tal cual, sin escalar.
+    Las recetas usadas por unidades no cuentan: nunca escalan. */
 export function recetaSinEscala(p: Pick<ProductoCalculable, 'tipo' | 'recetas'>): string | null {
   if (p.tipo !== 'torta') return null;
-  return p.recetas.find((r) => r.receta.escala === 'ninguna')?.receta.nombre ?? null;
+  return p.recetas.find((r) => r.unidades == null && r.receta.escala === 'ninguna')?.receta.nombre ?? null;
 }
 
-export interface LineaReceta { nombre: string; rol: RolReceta; factor: number; costo: number; trabajoMin: number; hornoMin: number }
+export interface LineaReceta { nombre: string; rol: RolReceta; factor: number; unidades: number | null; costo: number; trabajoMin: number; hornoMin: number }
 export interface InsumoUsado { insumoId: number; nombre: string; cantidad: number; unidad: string }
 export interface LineaInsumo { insumoId: number; nombre: string; cantidad: number; unidad: string; costo: number; origen: 'producto' | 'presupuesto' }
 
@@ -71,7 +79,7 @@ export interface ResultadoCalculo {
   avisos: string[];
 }
 
-interface Consumo { receta: RecetaCosto; rol: RolReceta; factorIngredientes: number; vecesTiempo: number }
+interface Consumo { receta: RecetaCosto; rol: RolReceta; factorIngredientes: number; vecesTiempo: number; unidades?: number | null }
 
 export abstract class CalculadoraProducto {
   protected readonly ctx: ContextoCostos;
@@ -94,7 +102,7 @@ export abstract class CalculadoraProducto {
     if (!consumos.length && !p.insumos?.length) avisos.push(`${p.nombre} no tiene recetas base cargadas.`);
 
     const recetas: LineaReceta[] = consumos.map((c) => ({
-      nombre: c.receta.nombre, rol: c.rol, factor: c.factorIngredientes,
+      nombre: c.receta.nombre, rol: c.rol, factor: c.factorIngredientes, unidades: c.unidades ?? null,
       costo: c.receta.costo * c.factorIngredientes,
       trabajoMin: c.receta.trabajoMin * c.vecesTiempo, hornoMin: c.receta.hornoMin * c.vecesTiempo,
     }));
@@ -160,11 +168,16 @@ export class CalculadoraTorta extends CalculadoraProducto {
     const forrado = o.forrado ?? (forrados.some((r) => r.rol === 'forrado_buttercream') ? 'buttercream' : 'pasta');
     return p.recetas
       .filter((r) => r.rol === 'base' || r.rol === `forrado_${forrado}`)
-      .map((r) => ({
-        receta: r.receta, rol: r.rol,
-        factorIngredientes: r.cantidad * (!esc || r.receta.escala === 'ninguna' ? 1 : esc[r.receta.escala]),
-        vecesTiempo: 1, // los tiempos no escalan: se ajustan a mano en el presupuesto
-      }));
+      .map((r) => {
+        // Por unidades: esa parte de la receta (costo y tiempo), sin escalar con el tamaño.
+        const fr = fraccionPorUnidades(r);
+        if (fr != null) return { receta: r.receta, rol: r.rol, factorIngredientes: fr, vecesTiempo: fr, unidades: r.unidades };
+        return {
+          receta: r.receta, rol: r.rol,
+          factorIngredientes: r.cantidad * (!esc || r.receta.escala === 'ninguna' ? 1 : esc[r.receta.escala]),
+          vecesTiempo: 1, // los tiempos no escalan: se ajustan a mano en el presupuesto
+        };
+      });
   }
   protected tiempoExtra(p: ProductoCalculable) { return { trabajoMin: p.armadoMin, hornoMin: 0 }; }
   protected redondeo() { return this.ctx.redondeoTorta; }
@@ -177,7 +190,12 @@ export class CalculadoraTorta extends CalculadoraProducto {
 /** Budines: sin variantes ni escalado; se venden enteros con porciones de referencia. */
 export class CalculadoraBudin extends CalculadoraProducto {
   protected consumos(p: ProductoCalculable): Consumo[] {
-    return p.recetas.map((r) => ({ receta: r.receta, rol: r.rol, factorIngredientes: r.cantidad, vecesTiempo: 1 }));
+    return p.recetas.map((r) => {
+      const fr = fraccionPorUnidades(r);
+      return fr != null
+        ? { receta: r.receta, rol: r.rol, factorIngredientes: fr, vecesTiempo: fr, unidades: r.unidades }
+        : { receta: r.receta, rol: r.rol, factorIngredientes: r.cantidad, vecesTiempo: 1 };
+    });
   }
   protected tiempoExtra(p: ProductoCalculable) { return { trabajoMin: p.armadoMin, hornoMin: 0 }; }
   protected redondeo() { return this.ctx.redondeoTorta; }
@@ -192,22 +210,34 @@ export class CalculadoraBudin extends CalculadoraProducto {
     decoración por unidad y redondeo solo sobre el total. */
 export class CalculadoraMesaDulce extends CalculadoraProducto {
   private unidades(o: OpcionesCalculo) {
-    const n = o.cantidad ?? 24;
+    const n = o.cantidad ?? 1;
     if (!Number.isInteger(n) || n < MESA_DULCE_MIN || n > MESA_DULCE_MAX) {
-      throw new DomainError(`La mesa dulce se presupuesta de ${MESA_DULCE_MIN} a ${MESA_DULCE_MAX} unidades.`);
+      throw new DomainError(`La cantidad de mesa dulce tiene que ser un número entero de ${MESA_DULCE_MIN} a ${MESA_DULCE_MAX}.`);
     }
     return n;
   }
+  /** Recetas que se usan para `n` unidades del producto. Sin unidades definidas: una unidad de la receta por unidad
+      (30 de una receta que rinde 24 = 1,25 recetas). Con unidades: esas unidades de la receta por cada unidad. */
+  private recetasPara(r: RecetaEnProducto, n: number) {
+    const fr = fraccionPorUnidades(r);
+    if (fr != null) return fr * n;
+    const rinde = r.receta.rendimiento && r.receta.rendimiento > 0 ? r.receta.rendimiento : n;
+    return r.cantidad * (n / rinde);
+  }
+  /** Tandas completas para masa y horno: 30 de una receta que rinde 24 = 2 tandas. */
+  private tandasDe(r: RecetaEnProducto, n: number) {
+    const fr = fraccionPorUnidades(r);
+    if (fr != null) return Math.ceil(fr * n - 1e-9);
+    const rinde = r.receta.rendimiento && r.receta.rendimiento > 0 ? r.receta.rendimiento : n;
+    return Math.ceil(n / rinde - 1e-9);
+  }
   protected consumos(p: ProductoCalculable, o: OpcionesCalculo): Consumo[] {
     const n = this.unidades(o);
-    return p.recetas.map((r) => {
-      const rinde = r.receta.rendimiento && r.receta.rendimiento > 0 ? r.receta.rendimiento : n;
-      return {
-        receta: r.receta, rol: r.rol,
-        factorIngredientes: r.cantidad * (n / rinde), // 30 de una receta que rinde 24 = 1,25 recetas
-        vecesTiempo: Math.ceil(n / rinde - 1e-9), // 30 de 24 = 2 tandas
-      };
-    });
+    return p.recetas.map((r) => ({
+      receta: r.receta, rol: r.rol, unidades: r.unidades,
+      factorIngredientes: this.recetasPara(r, n),
+      vecesTiempo: this.tandasDe(r, n),
+    }));
   }
   protected tiempoExtra(p: ProductoCalculable, o: OpcionesCalculo) {
     return { trabajoMin: p.armadoMin + p.decoracionMinUnidad * this.unidades(o), hornoMin: 0 };
@@ -216,8 +246,8 @@ export class CalculadoraMesaDulce extends CalculadoraProducto {
   protected redondeo() { return this.ctx.redondeoMesaDulce; }
   protected referencia(p: ProductoCalculable, o: OpcionesCalculo, precio: number) {
     const n = this.unidades(o);
-    const rindes = p.recetas.map((r) => r.receta.rendimiento).filter((x): x is number => !!x);
-    const tandas = rindes.length ? Math.max(...rindes.map((r) => Math.ceil(n / r - 1e-9))) : 1;
+    const conRinde = p.recetas.filter((r) => r.unidades != null || !!r.receta.rendimiento);
+    const tandas = conRinde.length ? Math.max(...conRinde.map((r) => this.tandasDe(r, n))) : 1;
     return { porPorcion: precio / n, porciones: null, unidades: n, tandas };
   }
 }
@@ -251,4 +281,34 @@ export class Cotizacion {
   /** Seña sobre el total, redondeada al peso. */
   get sena() { return Math.round((this.total * this.senaPct) / 100 / 100) * 100; }
   get saldo() { return this.total - this.sena; }
+}
+
+/** Totales de un presupuesto con varios productos: suma costos, precios, tiempos e insumos.
+    Las referencias por porción o unidad solo tienen sentido con un único producto. */
+export interface CalculoTotal {
+  ingredientes: number; servicios: number; gastosNegocio: number; manoDeObra: number; costoTotal: number;
+  ganancia: number; conMargen: number; precio: number; trabajoMin: number; hornoMin: number;
+  porPorcion: number | null; porciones: [number, number] | null; unidades: number | null; tandas: number | null;
+  tamano: number | null; tamanoUnico: boolean;
+  sueltos: LineaInsumo[]; insumos: InsumoUsado[]; avisos: string[];
+}
+
+export function sumarCalculos(cs: ResultadoCalculo[]): CalculoTotal {
+  const suma = (k: 'ingredientes' | 'servicios' | 'gastosNegocio' | 'manoDeObra' | 'costoTotal' | 'ganancia' | 'conMargen' | 'precio' | 'trabajoMin' | 'hornoMin') =>
+    cs.reduce((s, c) => s + c[k], 0);
+  const insumos = new Map<number, InsumoUsado>();
+  for (const i of cs.flatMap((c) => c.insumos)) {
+    const prev = insumos.get(i.insumoId) ?? { ...i, cantidad: 0 };
+    prev.cantidad += i.cantidad;
+    insumos.set(i.insumoId, prev);
+  }
+  const uno = cs.length === 1 ? cs[0]! : null;
+  return {
+    ingredientes: suma('ingredientes'), servicios: suma('servicios'), gastosNegocio: suma('gastosNegocio'), manoDeObra: suma('manoDeObra'),
+    costoTotal: suma('costoTotal'), ganancia: suma('ganancia'), conMargen: suma('conMargen'), precio: suma('precio'),
+    trabajoMin: suma('trabajoMin'), hornoMin: suma('hornoMin'),
+    porPorcion: uno?.porPorcion ?? null, porciones: uno?.porciones ?? null, unidades: uno?.unidades ?? null, tandas: uno?.tandas ?? null,
+    tamano: uno?.tamano ?? null, tamanoUnico: uno?.tamanoUnico ?? false,
+    sueltos: cs.flatMap((c) => c.sueltos), insumos: [...insumos.values()], avisos: [...new Set(cs.flatMap((c) => c.avisos))],
+  };
 }

@@ -61,8 +61,9 @@ export function escalaTorta(d: number): { volumen: number; superficie: number; p
   return { volumen: dosDecimales(area), superficie: dosDecimales(superficie), porciones };
 }
 
-export const MESA_DULCE_MIN = 4;
-export const MESA_DULCE_MAX = 36;
+/** Cuántos productos de mesa dulce se presupuestan. Si el producto ya trae sus unidades (una caja de 4), 1 = una caja. */
+export const MESA_DULCE_MIN = 1;
+export const MESA_DULCE_MAX = 9999;
 
 export const TIPOS_GASTO = ['compartido', 'exclusivo'] as const;
 export type TipoGasto = (typeof TIPOS_GASTO)[number];

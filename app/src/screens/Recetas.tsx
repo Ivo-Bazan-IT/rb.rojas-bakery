@@ -20,6 +20,11 @@ function Detalle({ r, onEditar }: { r: Receta; onEditar: () => void }) {
   const stats = [
     { l: 'Costo de la receta', v: pesosDec(r.costo), monto: true },
     { l: 'Rinde', v: r.rendimiento ? `${num(r.rendimiento)} u` : r.escala === 'ninguna' ? '1 receta' : 'Torta de 20 cm' },
+    // Con rendimiento: costo ÷ unidades y × 12 (36 u → ÷ 36 y ÷ 3).
+    ...(r.costoUnidad != null ? [
+      { l: 'Por unidad', v: pesosDec(r.costoUnidad), monto: true },
+      { l: 'Por docena', v: pesosDec(r.costoDocena ?? r.costoUnidad * 12), monto: true },
+    ] : []),
     { l: 'Trabajo', v: duracion(r.trabajoMin) },
     { l: 'Horno/heladera', v: r.hornoMin ? duracion(r.hornoMin) : 'Sin horno/heladera' },
   ];
@@ -42,7 +47,7 @@ function Detalle({ r, onEditar }: { r: Receta; onEditar: () => void }) {
           <IconButton icon="lapiz" label="Editar receta" onClick={onEditar} />
         </span>
       </div>
-      <div className="grid-4 receta-stats">
+      <div className={`grid-4 receta-stats${stats.length > 4 ? ' receta-stats--6' : ''}`}>
         {stats.map((s) => (
           <div className="stat" key={s.l}>
             <div className="sec">{s.l}</div>

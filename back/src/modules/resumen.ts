@@ -22,7 +22,7 @@ export class ServicioResumen {
     const [pedidos, cfg] = await Promise.all([
       this.db.pedido.findMany({
         where: { estado: { not: 'cancelado' }, fechaEntrega: { gte: desde, lt: hasta } },
-        include: { presupuesto: { select: { total: true, precioProducto: true, productoNombre: true, calculo: true } } },
+        include: { presupuesto: { select: { total: true, precioProducto: true, productoNombre: true, calculo: true, productos: { select: { productoNombre: true, precio: true } } } } },
       }),
       this.db.configuracion.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } }),
     ]);
@@ -48,10 +48,17 @@ export class ServicioResumen {
       const dia = p.fechaEntrega.getUTCDate();
       const s = semanas.find((x) => dia >= x.desde && dia <= x.hasta);
       if (s) s.valor += p.presupuesto.total;
-      const nombre = p.presupuesto.productoNombre || 'Sin producto';
-      const prev = productos.get(nombre) ?? { nombre, pedidos: 0, monto: 0 };
-      prev.pedidos += 1; prev.monto += p.presupuesto.total;
-      productos.set(nombre, prev);
+      // Cada producto del pedido cuenta por separado, con su precio. Los presupuestos sin lista (muy viejos) cuentan por el total.
+      const vendidos = p.presupuesto.productos.length
+        ? p.presupuesto.productos.map((x) => ({ nombre: x.productoNombre || 'Sin producto', monto: x.precio }))
+        : [{ nombre: p.presupuesto.productoNombre || 'Sin producto', monto: p.presupuesto.total }];
+      const porNombre = new Map<string, number>();
+      for (const v of vendidos) porNombre.set(v.nombre, (porNombre.get(v.nombre) ?? 0) + v.monto);
+      for (const [nombre, monto] of porNombre) {
+        const prev = productos.get(nombre) ?? { nombre, pedidos: 0, monto: 0 };
+        prev.pedidos += 1; prev.monto += monto;
+        productos.set(nombre, prev);
+      }
     }
 
     const totalComp = Object.values(comp).reduce((x, y) => x + y, 0);

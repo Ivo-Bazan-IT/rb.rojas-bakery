@@ -21,14 +21,14 @@ export class ServicioPedidos {
   private dto(p: PedidoCompleto) {
     const pr = p.presupuesto;
     const envio = pr.lineas.find((l) => l.tipo === 'envio');
-    const producto = pr.lineas.find((l) => l.tipo === 'producto');
+    const productos = pr.lineas.filter((l) => l.tipo === 'producto');
     const hoy = new Date(); hoy.setUTCHours(12, 0, 0, 0);
     const dias = Math.round((p.fechaEntrega.getTime() - hoy.getTime()) / 864e5);
     return {
       id: p.id, estado: p.estado, fechaEntrega: diaISO(p.fechaEntrega), horaEntrega: p.horaEntrega, notas: p.notas,
       diasParaEntrega: dias, estadoCambiadoAt: p.estadoCambiadoAt,
       presupuestoId: pr.id, numero: numeroLabel(pr.numero),
-      producto: producto?.descripcion ?? pr.productoNombre, productoNombre: pr.productoNombre,
+      producto: productos.length ? productos.map((l) => l.descripcion).join(' + ') : pr.productoNombre, productoNombre: pr.productoNombre,
       cliente: pr.clienteNombre, telefono: pr.clienteTelefono, direccion: pr.direccion,
       entrega: envio ? envio.descripcion : null, esRetiro: envio?.descripcion === 'Retira el cliente',
       total: pr.total, sena: pr.sena, saldo: pr.saldo, detalle: pr.detalle,

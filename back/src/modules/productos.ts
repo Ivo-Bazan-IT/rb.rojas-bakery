@@ -20,7 +20,11 @@ const crear = z.object({
   decoracionMinUnidad: minutos.default(0),
   porcionesMin: z.number().int().positive().nullable().optional(),
   porcionesMax: z.number().int().positive().nullable().optional(),
-  recetas: z.array(z.object({ recetaId: idRef, rol: z.enum(ROLES_RECETA).default('base'), cantidad: z.number().positive().default(1) })).default([]),
+  recetas: z.array(z.object({
+    recetaId: idRef, rol: z.enum(ROLES_RECETA).default('base'), cantidad: z.number().positive().default(1),
+    // Unidades de la receta que usa (sobre lo que rinde). Sin unidades = la receta completa.
+    unidades: z.number().positive('tiene que ser mayor que 0').nullable().optional(),
+  })).default([]),
   insumos: z.array(insumoSuelto).default([]),
 });
 
@@ -30,8 +34,13 @@ export class RepositorioProductos extends Repositorio<ProductoConRecetas> {
   protected get modelo() { return this.db.producto; }
   protected incluir() { return incluirProductoCalculo; }
   protected orden() { return { nombre: 'asc' }; }
-  enPresupuestos(id: number) { return this.db.presupuesto.count({ where: { productoId: id } }); }
-  recetasExistentes(ids: number[]) { return this.db.recetaBase.count({ where: { id: { in: ids } } }); }
+  async enPresupuestos(id: number) {
+    const [a, b] = await Promise.all([
+      this.db.presupuesto.count({ where: { productoId: id } }), this.db.presupuestoProducto.count({ where: { productoId: id } }),
+    ]);
+    return a + b;
+  }
+  recetasPorId(ids: number[]) { return this.db.recetaBase.findMany({ where: { id: { in: ids } }, select: { id: true, nombre: true, rendimiento: true } }); }
   insumosExistentes(ids: number[]) { return this.db.insumo.count({ where: { id: { in: ids } } }); }
 }
 
@@ -52,10 +61,20 @@ export class ServicioProductos extends ServicioCatalogo<ProductoConRecetas> {
   }
 
   protected async guardar(id: number | null, datos: Record<string, unknown>) {
-    const { recetas, insumos, ...campos } = datos as { recetas?: { recetaId: number }[]; insumos?: { insumoId: number; cantidad: number }[] } & Record<string, unknown>;
+    const { recetas, insumos, ...campos } = datos as {
+      recetas?: { recetaId: number; unidades?: number | null }[]; insumos?: { insumoId: number; cantidad: number }[];
+    } & Record<string, unknown>;
     if (recetas?.length) {
       const ids = [...new Set(recetas.map((r) => r.recetaId))];
-      if ((await this.repo.recetasExistentes(ids)) !== ids.length) throw new DatosInvalidos('Alguna de las recetas base no existe.');
+      const existentes = await this.repo.recetasPorId(ids);
+      if (existentes.length !== ids.length) throw new DatosInvalidos('Alguna de las recetas base no existe.');
+      // Para usar una receta por unidades hay que saber cuánto rinde.
+      for (const r of recetas) {
+        const rec = existentes.find((x) => x.id === r.recetaId);
+        if (r.unidades != null && !rec?.rendimiento) {
+          throw new DatosInvalidos(`«${rec?.nombre}» no tiene cargado cuántas unidades rinde: cargalo en la receta o usala completa.`);
+        }
+      }
     }
     if (insumos?.length) {
       sinRepetidos(insumos);
@@ -88,8 +107,12 @@ export class ServicioProductos extends ServicioCatalogo<ProductoConRecetas> {
       porcionesMin: p.porcionesMin, porcionesMax: p.porcionesMax, archivado: p.archivado,
       recetas: p.recetas.map((r) => {
         const d = recetaDominio(r.receta);
+        // Costo de lo que usa el producto: por unidades (costo por unidad × unidades) o la receta completa × cantidad.
+        let costoUsado: number | null = null;
+        try { costoUsado = r.unidades != null ? d.costoDeUnidades(r.unidades) : d.costo * r.cantidad; } catch { /* sin rendimiento */ }
         return { id: r.id, recetaId: r.recetaId, nombre: r.receta.nombre, categoria: r.receta.categoria, rol: r.rol, cantidad: r.cantidad,
-          costo: d.costo, trabajoMin: r.receta.trabajoMin, hornoMin: r.receta.hornoMin, rendimiento: r.receta.rendimiento };
+          unidades: r.unidades, costo: d.costo, costoUnidad: d.costoUnidad, costoUsado,
+          trabajoMin: r.receta.trabajoMin, hornoMin: r.receta.hornoMin, rendimiento: r.receta.rendimiento };
       }),
       insumos: p.insumos.map((i) => {
         const ins = insumoDominio(i.insumo);

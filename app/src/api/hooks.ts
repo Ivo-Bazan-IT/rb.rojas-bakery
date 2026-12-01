@@ -116,17 +116,17 @@ export function useGuardarConfiguracion() {
 
 // ---------- Cotizador ----------
 export interface ExtraElegido { id: number; cantidad: number }
-export interface OpcionesCotizacion {
-  productoId: number; tamano?: number | null; forrado?: string | null; cantidad?: number | null; extras: ExtraElegido[]; zonaEnvioId?: number | null;
+/** Un producto a cotizar con sus opciones. */
+export interface ItemCotizacion {
+  productoId: number; tamano: number | null; forrado: string | null; cantidad: number | null;
   insumos: InsumoSuelto[]; ajusteTrabajoMin: number; ajusteHornoMin: number;
 }
+export interface OpcionesCotizacion { productos: ItemCotizacion[]; extras: ExtraElegido[]; zonaEnvioId?: number | null }
 
 export function useCotizacion(o: OpcionesCotizacion | null) {
   return useQuery({
     queryKey: ['cotizacion', o],
-    queryFn: () => api.post<Cotizacion>('/cotizador/calcular', {
-      ...o, tamano: o?.tamano ?? undefined, forrado: o?.forrado ?? undefined, cantidad: o?.cantidad ?? undefined,
-    }),
+    queryFn: () => api.post<Cotizacion>('/cotizador/calcular', o),
     enabled: !!o,
     placeholderData: keepPreviousData,
     retry: false,

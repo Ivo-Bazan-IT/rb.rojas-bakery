@@ -53,7 +53,7 @@ function Detalle({ p, onEditar }: { p: Producto; onEditar: () => void }) {
         </tbody>
       </table>
       <p className="sec">
-        {p.tipo === 'mesa_dulce' ? 'Calculado para 12 unidades. El presupuesto ajusta las tandas según la cantidad.'
+        {p.tipo === 'mesa_dulce' ? 'Precio de 1 unidad del producto. En el presupuesto elegís cuántas y se ajustan las tandas.'
           : p.tipo === 'torta' && p.recetaSinEscala ? `Tamaño único: «${p.recetaSinEscala}» no escala, así que la torta tiene un solo precio.`
             : p.tipo === 'torta' ? 'Otro tamaño se elige al presupuestar y el precio se escala desde 20 cm. Por porción = precio ÷ mínimo de porciones.'
               : 'Por porción = precio ÷ mínimo de porciones.'}
@@ -67,8 +67,11 @@ function Detalle({ p, onEditar }: { p: Producto; onEditar: () => void }) {
       {recetas.length === 0 && p.insumos.length === 0 ? <p className="sec">Este producto todavía no tiene recetas base.</p> : (
         <div className="lista">
           {recetas.map((r) => (
-            <ListItem key={r.id} icon="receta" title={r.nombre} detail={`${ROL[r.rol] ?? r.rol}${r.cantidad !== 1 ? ` · × ${num(r.cantidad, 2)}` : ''}`}
-              value={<><span style={{ display: 'block' }}>{pesos(r.costo * r.cantidad)}</span>
+            <ListItem key={r.id} icon="receta" title={r.nombre}
+              detail={`${ROL[r.rol] ?? r.rol}${r.unidades != null
+                ? ` · ${num(r.unidades, r.unidades % 1 ? 2 : 0)} de ${num(r.rendimiento ?? 0)} u${p.tipo === 'mesa_dulce' ? ' por unidad' : ''}`
+                : r.cantidad !== 1 ? ` · × ${num(r.cantidad, 2)}` : ''}`}
+              value={<><span style={{ display: 'block' }}>{pesos(r.costoUsado ?? r.costo * r.cantidad)}</span>
                 <span className="sec" style={{ display: 'block', fontWeight: 600 }}>{duracion(r.trabajoMin)}{r.hornoMin ? ` · ${duracion(r.hornoMin)} horno/heladera` : ''}</span></>} to={`/recetas/${r.recetaId}`} />
           ))}
           {p.insumos.map((i) => (

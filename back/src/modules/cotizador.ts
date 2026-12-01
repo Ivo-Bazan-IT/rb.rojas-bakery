@@ -7,9 +7,11 @@ import { Controlador } from '../core/Controlador.ts';
 import { DatosInvalidos, NoEncontrado } from '../core/errores.ts';
 import { idRef } from '../core/esquemas.ts';
 import { ContextoCostos, amortizacionMensual } from '../domain/costos.ts';
-import { Cotizacion, calculadoraPara, type OpcionesCalculo, type ProductoCalculable, type ResultadoCalculo } from '../domain/calculadoras.ts';
+import {
+  Cotizacion, calculadoraPara, sumarCalculos, type CalculoTotal, type OpcionesCalculo, type ProductoCalculable, type ResultadoCalculo,
+} from '../domain/calculadoras.ts';
 import { DomainError } from '../domain/errores.ts';
-import { FORRADOS, TAMANO_MAX, TAMANO_MIN, TAMANO_REFERENCIA, type HorasGasto, type RolReceta, type TipoProducto } from '../domain/valores.ts';
+import { FORRADOS, TAMANO_MAX, TAMANO_MIN, TAMANO_REFERENCIA, type Forrado, type HorasGasto, type RolReceta, type TipoProducto } from '../domain/valores.ts';
 import { recetaDominio } from './recetas.ts';
 import { insumoDominio } from './insumos.ts';
 
@@ -44,22 +46,55 @@ export const extrasElegidos = z.array(z.union([
 /** Línea de extra cotizada: precio = precioUnitario × cantidad. */
 export interface ExtraCotizado { id: number; nombre: string; cantidad: number; precioUnitario: number; precio: number }
 
-export const esquemaOpciones = z.object({
+/** Un producto del presupuesto con sus opciones: tamaño, forrado, unidades, ingredientes extra y ajustes de tiempo. */
+export const itemPresupuesto = z.object({
   productoId: idRef,
-  tamano: tamanoTorta.optional(),
-  forrado: z.enum(FORRADOS).optional(),
-  cantidad: z.number().int().optional(),
-  extras: extrasElegidos,
-  zonaEnvioId: idRef.nullable().optional(),
+  tamano: tamanoTorta.nullable().optional(),
+  forrado: z.enum(FORRADOS).nullable().optional(),
+  cantidad: z.number().int().nullable().optional(),
   insumos: z.array(insumoSuelto).default([]),
   ajusteTrabajoMin: ajusteMin.default(0),
   ajusteHornoMin: ajusteMin.default(0),
 });
+export type ItemPresupuesto = z.infer<typeof itemPresupuesto>;
+export const MAX_PRODUCTOS = 30;
+export const listaProductos = z.array(itemPresupuesto).max(MAX_PRODUCTOS, `hasta ${MAX_PRODUCTOS} productos por presupuesto`);
+
+/** Acepta el formato viejo de un solo producto (productoId, tamano… en la raíz) y lo pasa a `productos: [...]`. */
+export function conListaProductos(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const b = body as Record<string, unknown>;
+  if ('productos' in b || !('productoId' in b)) return b;
+  const { productoId, tamano, forrado, cantidad, insumos, ajusteTrabajoMin, ajusteHornoMin, ...resto } = b;
+  return { ...resto, productos: productoId == null ? [] : [{ productoId, tamano, forrado, cantidad, insumos, ajusteTrabajoMin, ajusteHornoMin }] };
+}
+
+export const esquemaOpciones = z.preprocess(conListaProductos, z.object({
+  productos: listaProductos.min(1, 'elegí al menos un producto'),
+  extras: extrasElegidos,
+  zonaEnvioId: idRef.nullable().optional(),
+}));
 export type OpcionesCotizacion = z.infer<typeof esquemaOpciones>;
 
-export interface ResultadoCotizacion {
+/** Cómo se llama el producto en el presupuesto y en el PDF: "Torta Rogel · 22 cm", "Alfajores × 24". */
+export function descripcionItem(nombre: string, c: ResultadoCalculo) {
+  if (c.tipo === 'torta') return c.tamano ? `${nombre} · ${c.tamano} cm` : nombre;
+  if (c.tipo === 'mesa_dulce') return c.unidades === 1 ? nombre : `${nombre} × ${c.unidades}`;
+  return nombre;
+}
+
+export interface ProductoCotizado {
   producto: { id: number; nombre: string; tipo: TipoProducto };
+  descripcion: string;
+  /** Opciones efectivas (las que no aplican al tipo quedan en null). */
+  tamano: number | null; forrado: Forrado | null; cantidad: number | null;
   calculo: ResultadoCalculo;
+}
+
+export interface ResultadoCotizacion {
+  productos: ProductoCotizado[];
+  /** Suma de todos los productos. */
+  calculo: CalculoTotal;
   extras: ExtraCotizado[];
   envio: { id: number; nombre: string; precio: number; esRetiro: boolean } | null;
   total: number; senaPct: number; sena: number; saldo: number;
@@ -90,7 +125,7 @@ export class Cotizador {
     return {
       nombre: p.nombre, tipo: p.tipo as TipoProducto, armadoMin: p.armadoMin, decoracionMinUnidad: p.decoracionMinUnidad,
       porcionesMin: p.porcionesMin, porcionesMax: p.porcionesMax,
-      recetas: p.recetas.map((r) => ({ receta: recetaDominio(r.receta), rol: r.rol as RolReceta, cantidad: r.cantidad })),
+      recetas: p.recetas.map((r) => ({ receta: recetaDominio(r.receta), rol: r.rol as RolReceta, cantidad: r.cantidad, unidades: r.unidades })),
       insumos: p.insumos.map((i) => ({ insumo: insumoDominio(i.insumo), cantidad: i.cantidad })),
     };
   }
@@ -104,7 +139,7 @@ export class Cotizador {
     }
   }
 
-  /** Precios del catálogo para mostrar (tortas: 20 cm de referencia, o su tamaño único; mesa dulce: 12 unidades). */
+  /** Precios del catálogo para mostrar (tortas: 20 cm de referencia, o su tamaño único; mesa dulce: 1 producto). */
   preciosCatalogo(p: ProductoConRecetas, ctx: ContextoCostos) {
     const tipo = p.tipo as TipoProducto;
     if (tipo === 'torta') {
@@ -115,7 +150,7 @@ export class Cotizador {
         return { tamano: c.tamano, forrado: forrado ?? null, ...this.resumen(c) };
       });
     }
-    if (tipo === 'mesa_dulce') return [{ cantidad: 12, ...this.resumen(this.calcularProducto(p, { cantidad: 12 }, ctx)) }];
+    if (tipo === 'mesa_dulce') return [{ cantidad: 1, ...this.resumen(this.calcularProducto(p, { cantidad: 1 }, ctx)) }];
     return [this.resumen(this.calcularProducto(p, {}, ctx))];
   }
 
@@ -129,22 +164,19 @@ export class Cotizador {
     return p;
   }
 
-  /** Cotización completa: producto + extras + envío, con seña y saldo. */
+  /** Cotización completa: productos + extras + envío, con seña y saldo. */
   async cotizar(o: OpcionesCotizacion): Promise<ResultadoCotizacion> {
-    sinRepetidos(o.insumos);
-    const ids = o.insumos.map((i) => i.insumoId);
-    const [p, ctx, extras, envio, insumos] = await Promise.all([
-      this.productoConRecetas(o.productoId),
+    if (!o.productos.length) throw new DatosInvalidos('Elegí al menos un producto.');
+    for (const it of o.productos) sinRepetidos(it.insumos);
+    const idsProductos = [...new Set(o.productos.map((it) => it.productoId))];
+    const idsInsumos = [...new Set(o.productos.flatMap((it) => it.insumos.map((i) => i.insumoId)))];
+    const [productos, ctx, extras, envio, insumos] = await Promise.all([
+      this.db.producto.findMany({ where: { id: { in: idsProductos } }, include: incluirProductoCalculo }),
       this.contexto(),
       o.extras.length ? this.db.extra.findMany({ where: { id: { in: o.extras.map((e) => e.id) } } }) : Promise.resolve([]),
       o.zonaEnvioId ? this.db.zonaEnvio.findUnique({ where: { id: o.zonaEnvioId } }) : Promise.resolve(null),
-      ids.length ? this.db.insumo.findMany({ where: { id: { in: ids } } }) : Promise.resolve([]),
+      idsInsumos.length ? this.db.insumo.findMany({ where: { id: { in: idsInsumos } } }) : Promise.resolve([]),
     ]);
-    const insumosExtra = o.insumos.map((i) => {
-      const ins = insumos.find((x) => x.id === i.insumoId);
-      if (!ins) throw new NoEncontrado('Uno de los ingredientes');
-      return { insumo: insumoDominio(ins), cantidad: i.cantidad };
-    });
     // Un extra borrado del tarifario se ignora (como antes), para no trabar borradores viejos.
     const lineasExtras: ExtraCotizado[] = o.extras.flatMap((x) => {
       const e = extras.find((y) => y.id === x.id);
@@ -152,15 +184,31 @@ export class Cotizador {
     });
     if (o.zonaEnvioId && !envio) throw new NoEncontrado('La zona de envío');
     if (envio && envio.precio == null && !envio.esRetiro) throw new DatosInvalidos(`Falta cargar el precio del envío a ${envio.nombre} en Costos y ajustes → Tarifarios.`);
-    const calculo = this.calcularProducto(p, {
-      tamano: o.tamano, forrado: o.forrado, cantidad: o.cantidad, insumosExtra,
-      ajusteTrabajoMin: o.ajusteTrabajoMin, ajusteHornoMin: o.ajusteHornoMin,
-    }, ctx);
+
+    const cotizados: ProductoCotizado[] = o.productos.map((it) => {
+      const p = productos.find((x) => x.id === it.productoId);
+      if (!p) throw new NoEncontrado('Uno de los productos');
+      const insumosExtra = it.insumos.map((i) => {
+        const ins = insumos.find((x) => x.id === i.insumoId);
+        if (!ins) throw new NoEncontrado('Uno de los ingredientes');
+        return { insumo: insumoDominio(ins), cantidad: i.cantidad };
+      });
+      const calculo = this.calcularProducto(p, {
+        tamano: it.tamano ?? undefined, forrado: it.forrado ?? undefined, cantidad: it.cantidad ?? undefined, insumosExtra,
+        ajusteTrabajoMin: it.ajusteTrabajoMin, ajusteHornoMin: it.ajusteHornoMin,
+      }, ctx);
+      const tipo = p.tipo as TipoProducto;
+      return {
+        producto: { id: p.id, nombre: p.nombre, tipo }, descripcion: descripcionItem(p.nombre, calculo),
+        tamano: tipo === 'torta' ? calculo.tamano : null, forrado: tipo === 'torta' ? (it.forrado ?? null) : null,
+        cantidad: tipo === 'mesa_dulce' ? calculo.unidades : null, calculo,
+      };
+    });
+    const calculo = sumarCalculos(cotizados.map((c) => c.calculo));
     const env = envio ? { id: envio.id, nombre: envio.nombre, precio: envio.precio ?? 0, esRetiro: envio.esRetiro } : null;
     const cot = new Cotizacion({ precioProducto: calculo.precio, extras: lineasExtras, envio: env, senaPct: ctx.senaPct });
     return {
-      producto: { id: p.id, nombre: p.nombre, tipo: p.tipo as TipoProducto },
-      calculo, extras: lineasExtras, envio: env,
+      productos: cotizados, calculo, extras: lineasExtras, envio: env,
       total: cot.total, senaPct: ctx.senaPct, sena: cot.sena, saldo: cot.saldo,
       contexto: {
         margenPct: ctx.margenPct, valorHora: ctx.valorHora, horasLaborales: ctx.horasLaborales,
@@ -176,7 +224,7 @@ export class ControladorCotizador extends Controlador {
     super();
     this.router.post('/calcular', this.h(async (req) => {
       const r = esquemaOpciones.safeParse(req.body);
-      if (!r.success) throw new DatosInvalidos('Elegí un producto para calcular.', r.error.issues);
+      if (!r.success) throw new DatosInvalidos('Elegí al menos un producto para calcular.', r.error.issues);
       return cotizador.cotizar(r.data);
     }));
     this.router.get('/contexto', this.h(async () => {

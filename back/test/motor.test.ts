@@ -123,11 +123,14 @@ test('caso 3: 30 cookies de una receta que rinde 24 = 1,25 recetas y 2 tandas', 
   assert.equal(r.porPorcion, r.precio / 30); // por unidad exacto
 });
 
-test('mesa dulce: fuera de 4 a 36 unidades da error', () => {
+test('mesa dulce: se puede presupuestar desde 1; 0, decimales o más de 9999 dan error', () => {
   const ctx = ctxCaso2();
   const p = producto({ tipo: 'mesa_dulce' });
-  assert.throws(() => new CalculadoraMesaDulce(ctx).calcular(p, { cantidad: 3 }), DomainError);
-  assert.throws(() => new CalculadoraMesaDulce(ctx).calcular(p, { cantidad: 37 }), DomainError);
+  assert.doesNotThrow(() => new CalculadoraMesaDulce(ctx).calcular(p, { cantidad: 1 }));
+  assert.doesNotThrow(() => new CalculadoraMesaDulce(ctx).calcular(p, { cantidad: 100 }));
+  assert.throws(() => new CalculadoraMesaDulce(ctx).calcular(p, { cantidad: 0 }), DomainError);
+  assert.throws(() => new CalculadoraMesaDulce(ctx).calcular(p, { cantidad: 1.5 }), DomainError);
+  assert.throws(() => new CalculadoraMesaDulce(ctx).calcular(p, { cantidad: 10000 }), DomainError);
 });
 
 // ---------- Bordes ----------
